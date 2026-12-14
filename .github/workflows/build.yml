@@ -1,0 +1,95 @@
+name: Build and release rootful tester
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: tester-release
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Theos and packaging tools
+        run: |
+          brew install ldid dpkg make
+          git clone --recursive https://github.com/theos/theos.git "$HOME/theos"
+          git clone --depth 1 --filter=blob:none --sparse https://github.com/theos/sdks.git "$RUNNER_TEMP/ios-sdks"
+          git -C "$RUNNER_TEMP/ios-sdks" sparse-checkout set iPhoneOS16.5.sdk
+          cp -R "$RUNNER_TEMP/ios-sdks/iPhoneOS16.5.sdk" "$HOME/theos/sdks/"
+          echo "THEOS=$HOME/theos" >> "$GITHUB_ENV"
+      - name: Build rootful package
+        run: |
+          mkdir -p layout/usr/share/doc/com.551uk.waosversion-tester
+          cp LICENSE layout/usr/share/doc/com.551uk.waosversion-tester/copyright
+          gmake package FINALPACKAGE=1 TARGET=iphone:clang:16.5:14.0 THEOS_PACKAGE_SCHEME=
+      - name: Verify package
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          packages=(packages/*.deb)
+          [[ ${#packages[@]} -eq 1 ]]
+          package="${packages[0]}"
+          version="$(dpkg-deb -f "$package" Version)"
+          [[ "$(dpkg-deb -f "$package" Package)" == "com.551uk.waosversion-tester" ]]
+          [[ "$(dpkg-deb -f "$package" Architecture)" == "iphoneos-arm" ]]
+          [[ "$(dpkg-deb -f "$package" Name)" == "WAOSVersion_tester" ]]
+          root="$RUNNER_TEMP/inspect"
+          dpkg-deb -x "$package" "$root"
+          dpkg-deb -e "$package" "$RUNNER_TEMP/metadata"
+          binary="$root/Library/MobileSubstrate/DynamicLibraries/WAOSVersion_tester.dylib"
+          test -f "$binary"
+          test -f "$root/Library/MobileSubstrate/DynamicLibraries/WAOSVersion_tester.plist"
+          test -f "$root/usr/share/doc/com.551uk.waosversion-tester/copyright"
+          test ! -e "$root/var/jb"
+          test ! -e "$root/Library/PreferenceBundles"
+          test ! -e "$root/Library/PreferenceLoader"
+          lipo "$binary" -verify_arch arm64 arm64e
+          xcrun vtool -arch arm64 -show-build "$binary" | grep -E 'minos +14[.]0([.]0)?$'
+          links="$(otool -L "$binary")"
+          [[ "$links" != *"/var/jb/"* ]]
+          python3 - "$root" "$RUNNER_TEMP/metadata" <<'PY'
+          import pathlib, re, subprocess, sys
+          pattern = re.compile(rb"wa[\s_-]*" + b"im" + b"mortal", re.I)
+          paths = [pathlib.Path(p) for p in subprocess.check_output(["git", "ls-files", "-z"]).decode().split("\0") if p]
+          for directory in sys.argv[1:]:
+              paths.extend(pathlib.Path(directory).rglob("*"))
+          for path in paths:
+              assert not pattern.search(str(path).encode()), f"Legacy name in path: {path}"
+              if path.is_file():
+                  data = path.read_bytes()
+                  assert not pattern.search(data), f"Legacy name in file: {path}"
+                  for enc in ("utf-16-le", "utf-16-be"):
+                      assert not pattern.search(data.decode(enc, errors="ignore").encode("utf-8")), f"Legacy UTF-16 name in {path}"
+          PY
+          mv "$package" "packages/WAOSVersion_tester_${version}_iphoneos-arm.deb"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WAOSVersion_tester-rootful
+          path: packages/*.deb
+          if-no-files-found: error
+      - name: Publish release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          packages=(packages/*.deb)
+          [[ ${#packages[@]} -eq 1 ]]
+          package="${packages[0]}"
+          version="$(dpkg-deb -f "$package" Version)"
+          tag="v$version"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" "$package" --clobber
+          else
+            gh release create "$tag" "$package" --target "$GITHUB_SHA" --title "WAOSVersion_tester $version (Rootful)" --notes "Standalone rootful test build. No settings. iOS 14.0 deployment target; on-device compatibility not yet verified."
+          fi
+          gh release edit "$tag" --draft=false --prerelease=false --latest
+          gh api "repos/$GH_REPO/releases/tags/$tag" | jq -e --arg asset "$(basename "$package")" '.draft == false and any(.assets[]; .name == $asset and .size > 0 and .state == "uploaded")'
