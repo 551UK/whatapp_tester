@@ -28,6 +28,13 @@ static BOOL waosversion_tester_inheritsFromNSObject(Class cls) {
 
 static BOOL waosversion_tester_textIsOSUpdateWarning(NSString *text) {
     if (!text || waosversion_tester_isProxyObject(text) || ![text isKindOfClass:[NSString class]] || text.length == 0) return NO;
+    // Hindi OS update notice on older localized clients.
+    if (([text localizedCaseInsensitiveContainsString:@"iOS"] &&
+         ([text containsString:@"अपडेट करना ज़रूरी है"] || [text containsString:@"अपडेट करना जरूरी है"])) ||
+        ([text containsString:@"सुरक्षित रखने के लिए"] &&
+         ([text containsString:@"सॉफ़्टवेयर अपडेट"] || [text containsString:@"सॉफ्टवेयर अपडेट"] || [text containsString:@"सॉफ़्टवेयर को अपडेट"] || [text containsString:@"सॉफ्टवेयर को अपडेट"]))) {
+        return YES;
+    }
     if ([text localizedCaseInsensitiveContainsString:@"iOS update required"] ||
         [text localizedCaseInsensitiveContainsString:@"Update your software to protect your account"] ||
         [text localizedCaseInsensitiveContainsString:@"software to log back in"] ||

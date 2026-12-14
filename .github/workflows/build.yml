@@ -60,36 +60,30 @@ jobs:
           python3 - "$binary" <<'PY'
           import struct, sys
           data = open(sys.argv[1], "rb").read()
-          magic, count = struct.unpack_from(">II", data)
-          assert magic in (0xcafebabe, 0xcafebabf), "Expected universal Mach-O"
-          found = set()
-          for i in range(count):
-              if magic == 0xcafebabe:
-                  cpu, sub, offset, size, _ = struct.unpack_from(">IIIII", data, 8 + 20*i)
-              else:
-                  cpu, sub, offset, size, _, _ = struct.unpack_from(">IIQQII", data, 8 + 32*i)
-              if cpu != 0x0100000c:
-                  continue
-              found.add(sub & 0xffffff)
-              assert struct.unpack_from("<I", data, offset)[0] == 0xfeedfacf
-              ncmds = struct.unpack_from("<I", data, offset+16)[0]
-              pos = offset+32
-              versions = []
-              for _ in range(ncmds):
-                  cmd, length = struct.unpack_from("<II", data, pos)
-                  assert length >= 8 and pos+length <= offset+size
-                  if cmd == 0x32:
-                      platform, minimum = struct.unpack_from("<II", data, pos+8)
-                      assert platform == 2
-                      versions.append(minimum)
-                  elif cmd == 0x25:
-                      versions.append(struct.unpack_from("<I", data, pos+8)[0])
-                  if cmd & 0x7fffffff in (0xc, 0xd, 0x18, 0x1f, 0x20, 0x23):
-                      assert b"/var/jb/" not in data[pos:pos+length]
-                  pos += length
-              assert versions and all(v == 0x0e0000 for v in versions), f"Unexpected deployment target: {versions}"
-          assert {0,2}.issubset(found), f"Missing arm64/arm64e: {found}"
-          print("Verified both architectures, iOS 14 deployment and rootful linkage")
+          magic, cpu, sub = struct.unpack_from("<III", data)
+          assert magic == 0xfeedfacf and cpu == 0x0100000c and (sub & 0xffffff) == 0, "Expected thin arm64 Mach-O"
+          ncmds = struct.unpack_from("<I", data, 16)[0]
+          pos = 32
+          versions = []
+          for _ in range(ncmds):
+              cmd, length = struct.unpack_from("<II", data, pos)
+              assert length >= 8 and pos+length <= len(data)
+              if cmd == 0x32:
+                  platform, minimum = struct.unpack_from("<II", data, pos+8)
+                  assert platform == 2
+                  versions.append(minimum)
+              elif cmd == 0x25:
+                  versions.append(struct.unpack_from("<I", data, pos+8)[0])
+              if cmd & 0x7fffffff in (0xc, 0xd, 0x18, 0x1f, 0x20, 0x23):
+                  offset = struct.unpack_from("<I", data, pos+8)[0]
+                  name = data[pos+offset:pos+length].split(b"\0", 1)[0]
+                  print("Mach-O library:", name.decode(errors="replace"))
+                  assert b"/var/jb/" not in name
+                  if cmd != 0xd:
+                      assert b"substrate" not in name.lower() and b"libhooker" not in name.lower(), "Hard-linked injection library"
+              pos += length
+          assert versions and all(v == 0x0e0000 for v in versions), f"Unexpected deployment target: {versions}"
+          print("Verified arm64-only, iOS 14 deployment and no hard-linked injection library")
           PY
           python3 - "$root" "$RUNNER_TEMP/metadata" <<'PY'
           import pathlib, re, subprocess, sys
@@ -128,7 +122,7 @@ jobs:
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" "$package" --clobber
           else
-            gh release create "$tag" "$package" --target "$GITHUB_SHA" --title "WAOSVersion_tester $version (Rootful)" --notes "Standalone rootful test build. No settings. iOS 14.0 deployment target; on-device compatibility not yet verified."
+            gh release create "$tag" "$package" --target "$GITHUB_SHA" --title "WAOSVersion_tester $version (Rootful)" --notes "Rootful arm64-only test build with runtime Objective-C hooks, optional dynamically resolved native hook API, Hindi banner matching and a local startup marker. No settings. iOS 14.0 deployment target; on-device compatibility not yet verified."
           fi
           gh release edit "$tag" --draft=false --prerelease=false --latest
           gh api "repos/$GH_REPO/releases/tags/$tag" | jq -e --arg asset "$(basename "$package")" '.draft == false and any(.assets[]; .name == $asset and .size > 0 and .state == "uploaded")'

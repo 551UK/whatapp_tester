@@ -10,9 +10,6 @@
 #import "WAOSVersionTesterShared.h"
 #import "WABannerHelpers.h"
 #include <os/lock.h>
-#ifndef WAOSVERSION_TESTER_JAILED
-#include <substrate.h>
-#endif
 #include <sys/sysctl.h>
 #include <sys/stat.h>
 #include <stdio.h>
@@ -585,12 +582,21 @@ static void safelyHookSymbolOnce(const char *name, void *replacement, void **ori
     waosversion_tester_safelyHookSymbol(name, replacement, orig, hookFn, "WAOSVersion_tester");
 }
 
+// Local, non-sensitive startup marker for verifying rootful injection.
+static void waosversion_tester_writeStartupStatus(NSString *status) {
+    NSString *cache = [NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES) firstObject];
+    if (!cache.length) return;
+    NSString *path = [cache stringByAppendingPathComponent:@"WAOSVersion_tester-startup.txt"];
+    [status writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+}
+
 %ctor {
     @autoreleasepool {
         if (waosversion_tester_isAppExtensionProcess()) {
             return;
         }
         NSLog(@"[WAOSVersion_tester] Initializing v%s lightweight dual-layer bypass...", WAOSVERSION_TESTER_VERSION);
+        waosversion_tester_writeStartupStatus(@"WAOSVersion_tester 0.1.1: constructor entered");
         waosversion_tester_initSpoofConfig();
         waosversion_tester_prepareSystemVersionSnapshot();
 
@@ -673,7 +679,8 @@ static void safelyHookSymbolOnce(const char *name, void *replacement, void **ori
             waosversion_tester_rebind_symbols(rebindings, sizeof(rebindings) / sizeof(rebindings[0]));
         }
 #else
-        WAHookFnPtr rootfulHook = (WAHookFnPtr)&MSHookFunction;
+        WAHookFnPtr rootfulHook = (WAHookFnPtr)dlsym(RTLD_DEFAULT, "MSHookFunction");
+        NSLog(@"[WAOSVersion_tester] Native function hooking available: %@", rootfulHook ? @"YES" : @"NO");
         struct waosversion_tester_rebinding cRebindings[] = {
             {"sysctlbyname", (void *)&_new_sysctlbyname, (void **)&_orig_sysctlbyname},
             {"sysctl", (void *)&_new_sysctl, (void **)&_orig_sysctl},
@@ -708,6 +715,7 @@ static void safelyHookSymbolOnce(const char *name, void *replacement, void **ori
         safelyHookSymbolOnce("WAPresentJailbrokenDeviceNotSupportedAlertViewIfNeededWithCompletion", (void *)&_new_PresentJailbrokenNotSupported, (void **)&_orig_WAPresentJailbrokenDeviceNotSupportedAlertViewIfNeededWithCompletion, rootfulHook);
 #endif
 
+        waosversion_tester_writeStartupStatus([NSString stringWithFormat:@"WAOSVersion_tester 0.1.1: initialization completed\nNative function hook API: %@\nWADeprecationBanner: %@\nWABannersManager: %@\nWDSBanner: %@\nWAQuickPromotionsManager: %@", dlsym(RTLD_DEFAULT, "MSHookFunction") ? @"available" : @"unavailable", NSClassFromString(@"WADeprecationBanner") ? @"present" : @"absent", NSClassFromString(@"WABannersManager") ? @"present" : @"absent", NSClassFromString(@"WDSBanner") ? @"present" : @"absent", NSClassFromString(@"WAQuickPromotionsManager") ? @"present" : @"absent"]);
         NSLog(@"[WAOSVersion_tester] Active spoof: network=%@ (%@), runtime=%@ (%@)", gNetworkOSVersion, gNetworkOSBuild, gRealVersionStr, gDeviceMachine);
     }
 }

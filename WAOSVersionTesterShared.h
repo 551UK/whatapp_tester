@@ -2,7 +2,7 @@
 #pragma once
 #import <Foundation/Foundation.h>
 
-#define WAOSVERSION_TESTER_VERSION "0.1.0"
+#define WAOSVERSION_TESTER_VERSION "0.1.1"
 
 static inline BOOL waosversion_tester_machineMatches(NSString *machine, NSArray<NSString *> *prefixes, NSArray<NSString *> *exact) {
     for (NSString *p in prefixes) {
