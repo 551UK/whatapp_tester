@@ -644,13 +644,17 @@ static void waosversion_tester_installExtensionReporting(void) {
     waosversion_tester_writeStartupStatus([NSString stringWithFormat:@"WAOSVersion_tester 0.1.3: extension reporting initialized\nBundle: %@\nPayload class: %@\nHTTP user-agent export: %@\nOptional version exports resolved: %zu", NSBundle.mainBundle.bundleIdentifier, NSClassFromString(@"WAPBClientPayload_UserAgent") ? @"present" : @"absent", _orig_WABuildHTTPUserAgentString ? @"present" : @"absent", count]);
 }
 
+static void waosversion_tester_initSharedReaders(void) {
+    %init(SharedVersionReaders);
+}
+
 %ctor {
     @autoreleasepool {
         if (waosversion_tester_isAppExtensionProcess()) {
             if (!waosversion_tester_isSelectedExtension(NSBundle.mainBundle.bundleIdentifier)) return;
             waosversion_tester_writeStartupStatus(@"WAOSVersion_tester 0.1.3: extension constructor entered");
             waosversion_tester_installExtensionReporting();
-            %init(SharedVersionReaders);
+            waosversion_tester_initSharedReaders();
             return;
         }
         NSLog(@"[WAOSVersion_tester] Initializing v%s lightweight dual-layer bypass...", WAOSVERSION_TESTER_VERSION);
@@ -664,7 +668,7 @@ static void waosversion_tester_installExtensionReporting(void) {
             NSLog(@"[WAOSVersion_tester] SharedModules could not be loaded: %s", dlerror());
         }
 
-        %init(SharedVersionReaders);
+        waosversion_tester_initSharedReaders();
         %init;
         waosversion_tester_installClientPayloadHooks();
         waosversion_tester_installLegacyCallCameraFix();
