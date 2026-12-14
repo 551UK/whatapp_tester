@@ -49,25 +49,29 @@ static char panelKey;
     BOOL ready = supported && originalSend && originalRawAck && (originalReceipt || newReceipt);
     NSString *report = [NSString stringWithFormat:@"WhatsApp %@\n%@\n%@",installedVersion ?: @"unknown", [installedVersion isEqual:@"25.1.80"] ? modeReport() : @"Read only",
         ready ? traceStatus() : (supported ? @"Required send or receipt hook unavailable" : @"Unsupported version")];
+    if (repairStatus) report = [report stringByAppendingFormat:@"\n%@",repairStatus];
     NSString *extra = deliveryReport();
     if (extra.length) report = [NSString stringWithFormat:@"%@\n%@",report,extra];
     if (supported) report = [report stringByAppendingString:linkedReport()];
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"WAMigrationCompat 0.6.0" message:report preferredStyle:UIAlertControllerStyleAlert];
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"WAMigrationCompat 0.7.0" message:report preferredStyle:UIAlertControllerStyleAlert];
     if (!queryPending && [installedVersion isEqual:@"25.1.80"]) {
         __weak UIViewController *presenter = vc;
         __weak UIButton *button = objc_getAssociatedObject(window,&panelKey);
+        if (ready) [alert addAction:[UIAlertAction actionWithTitle:@"Prepare devices + sessions" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+            refreshDevices(presenter,button,NO,YES);
+        }]];
         if (ready && available()) [alert addAction:[UIAlertAction actionWithTitle:@"Refresh + LID message ID" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
-            refreshDevices(presenter,button,YES);
+            refreshDevices(presenter,button,YES,NO);
         }]];
         [alert addAction:[UIAlertAction actionWithTitle:@"Refresh chat devices" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
-            refreshDevices(presenter,button,NO);
+            refreshDevices(presenter,button,NO,NO);
         }]];
     }
     if (ready && !queryPending && available()) [alert addAction:[UIAlertAction actionWithTitle:@"Send with verified LID (30s)" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
-        queryStatus = nil; armTest(YES,nil);
+        repairStatus = queryStatus = nil; armTest(YES,nil);
     }]];
     if (ready && !queryPending) [alert addAction:[UIAlertAction actionWithTitle:@"Test next message (90s)" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
-        queryStatus = nil; armTest(NO,nil);
+        repairStatus = queryStatus = nil; armTest(NO,nil);
     }]];
     if (supported) [alert addAction:[UIAlertAction actionWithTitle:@"Compare latest message" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
         NSString *info = localRecord(vc);
@@ -160,6 +164,7 @@ __attribute__((constructor)) static void install(void) {
         BOOL modern = [installedVersion isEqual:@"26.46.74"];
         if (!modern && ![installedVersion isEqual:@"25.1.80"]) return;
         traceLock = [NSObject new];
+        INSTALL(earlyOriginal,earlyLinked,"XMPPConnectionMain","processIncomingMessageStanza:","v24@0:8@16");
         INSTALL(handleOriginal,handleLinked,"XMPPConnectionMain","handleIncomingMessageStanza:","B24@0:8@16");
         INSTALL(discardOriginal,discardLinked,"XMPPConnectionMain","ackAndDropIncomingMessageStanza:withMessageDropReason:","v32@0:8@16q24");
         INSTALL(originalRawAck,rawAck,"XMPPConnectionMain","processIncomingAckStanza:","v24@0:8@16");
@@ -171,6 +176,7 @@ __attribute__((constructor)) static void install(void) {
                 generateOriginal = (__typeof__(generateOriginal))method_getImplementation(generator);
                 method_setImplementation(generator,(IMP)generateForInsert);
             }
+            INSTALL(checkOriginal,checkSessions,"WASignalKeyStore","deviceJIDsWithoutSessionsFromSet:useDeprecatedSessions:","@28@0:8@16B24");
             INSTALL(delayOriginal,delayProbe,"WASyncManager","remainingQuerySyncBackoffForMetadataProtocolKey:context:","d32@0:8@16Q24");
             INSTALL(pendingOriginal,dispatchProbe,"WASyncManager","sendPendingDevicesQuerySyncRequestWithContext:","v24@0:8Q16");
             INSTALL(mutableChat,sessionAddress,"WAMutableChatSession","chatJID","@16@0:8");

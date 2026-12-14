@@ -80,3 +80,9 @@ static NSString *linkedReport(void) {
             linkedEvents.count ? [linkedEvents componentsJoinedByString:@", "] : @"no copy seen"];
     }
 }
+
+static void (*earlyOriginal)(id,SEL,id);
+static void earlyLinked(id obj,SEL cmd,id wrapper) {
+    inspectLinked(obj,wrapper,NO,0);
+    earlyOriginal(obj,cmd,wrapper);
+}

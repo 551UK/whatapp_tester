@@ -79,11 +79,16 @@ static NSString *routes(id stanza,id connection) {
         NSString *role = @"unmatched";
         if (user && canCheck && [provider isEqualToSelfUserJID:user]) role = @"own";
         else if (user && [user isEqual:dest]) role = @"chat";
-        [lines addObject:[NSString stringWithFormat:@"%@ • %@ • %@",role,addressType(user),format]];
+        id enc = [node respondsToSelector:@selector(firstChildWithName:)] ? [node firstChildWithName:@"enc"] : nil;
+        id version = [enc respondsToSelector:@selector(attributeByName:sanitize:)] ? textAttr(enc,@"v") : nil;
+        NSString *v = [version respondsToSelector:@selector(integerValue)] ? @([version integerValue]).stringValue : @"?";
+        [lines addObject:[NSString stringWithFormat:@"%@ • %@ • %@ v%@",role,addressType(user),format,v]];
     }
-    return [NSString stringWithFormat:@"To %@ • direct %@\nTargets %d • with enc %d\n%@%@\nIdentity %@ • phash %@",
+    NSString *meta = [stanza firstChildWithName:@"meta"] ? @"yes" : @"no";
+    NSString *participantsHash = [stanza attributeByName:@"phash"] ? @"yes" : @"no";
+    return [NSString stringWithFormat:@"To %@ • direct %@\nTargets %d • with enc %d\n%@%@\nIdentity %@ • phash %@ • meta %@",
             addressType(dest),formatOf(stanza),total,encrypted,[lines componentsJoinedByString:@"\n"],total>5?@"\n…":@"",
-            [stanza firstChildWithName:@"device-identity"] ? @"yes":@"no",[stanza attributeByName:@"phash"] ? @"yes":@"no"];
+            [stanza firstChildWithName:@"device-identity"] ? @"yes":@"no",participantsHash,meta];
 }
 
 static NSData *digestOf(id value) {

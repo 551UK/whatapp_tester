@@ -1,4 +1,10 @@
-# WAMigrationCompat 0.6.0
+# WAMigrationCompat 0.7.0
+
+## One recovery test on WhatsApp 25.1.80
+
+Open a private chat and choose **WA → Prepare devices + sessions**. After OK, send one new text normally. OK means the device query succeeded and tracing is armed. Check the panel for skipped steps. This uses stock addressing and IDs. It asks the app to merge any pending notification-extension device changes and refresh both device lists. It checks local login and device consistency, then asks WhatsApp to prepare missing sessions for known peer and linked devices. A short settling interval cannot guarantee network completion. No sessions are deleted and existing messages are never resent.
+
+For simultaneous observation, arm **Watch linked copies (90s)** on 26.46.74 first. A matching code means the copy reached an observed incoming handler. A missing code is inconclusive. The newer phone remains read only.
 
 ## Linked comparison on either version
 

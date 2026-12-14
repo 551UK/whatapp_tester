@@ -48,3 +48,11 @@ The receipt handlers read stanzaIDs at 0x311b028 and 0x818ee0. The trace now che
 0.5.0 matched the sender LID experiment to the actual outgoing ID. A single tick remained visible. Further ID changes are low priority. Both versions expose WAMutableChatSession.lastMessage, WAMessage.messageID and WAMessageIDBase.stanzaID. Compare the first four SHA-256 bytes of that ID independently of the earlier trace. Numeric local statuses are left untranslated across versions.
 
 For live linked copies the two incoming handlers are at 0x3118e74 and 0x4af324. The explicit ACK-and-drop paths are at 0x3118d94 and 0x30b57d8. Neither hook changes processing. A match on a linked device establishes an independent observation on the sender's account only. It cannot establish what happened to the recipient copy.
+
+## 0.7.0 distribution and session preparation
+
+The linked phone still showed the earlier incoming message while two later sends were visible only on the older phone. No matching saved outgoing record was available on that screen. This does not locate the loss at the server.
+
+In 25.1.80 the notification extension can leave device changes for WASignalManager. The main app uses the merge completion at 0x312073c with block descriptor 0x4072cd0 (BOOL and signed 64-bit value). The test reports the raw callback values. The resend path at 0x2c26d08 fetches device lists and then reads deviceJIDs. Preparation disables primary-device inference and excludes the sending device. The native prekey helper at 0x151fab8 checks for absent sessions at 0x1520be0 before the fetch at 0x1520b3c. The count is an observation during preparation and can include concurrent work. An existing session can still be stale. In 26.46.74 the store uses a session scope at 0x5393c0 and has a separate PQ check at 0x683184. These APIs are not interchangeable.
+
+The legacy registration marker getter can create a UUID at 0x152788c. Reading it would not prove server registration. Only local account and device consistency are checked. The panel also compares participant encryption version and meta presence. Incoming observation starts at 0x3118b08 and 0x479a28 before the later handlers. Self-device recognition, foreground processing and a matching identifier are still required.
