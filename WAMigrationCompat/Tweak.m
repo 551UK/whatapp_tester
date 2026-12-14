@@ -50,11 +50,11 @@ static char panelKey;
         ready ? traceStatus() : (supported ? @"Required send or receipt hook unavailable" : @"Unsupported version")];
     NSString *extra = deliveryReport();
     if (extra.length) report = [NSString stringWithFormat:@"%@\n%@",report,extra];
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"WAMigrationCompat 0.4.0" message:report preferredStyle:UIAlertControllerStyleAlert];
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"WAMigrationCompat 0.5.0" message:report preferredStyle:UIAlertControllerStyleAlert];
     if (!queryPending && [installedVersion isEqual:@"25.1.80"]) {
         __weak UIViewController *presenter = vc;
         __weak UIButton *button = objc_getAssociatedObject(window,&panelKey);
-        if (ready && available()) [alert addAction:[UIAlertAction actionWithTitle:@"Refresh + verified route" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+        if (ready && available()) [alert addAction:[UIAlertAction actionWithTitle:@"Refresh + LID message ID" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
             refreshDevices(presenter,button,YES);
         }]];
         [alert addAction:[UIAlertAction actionWithTitle:@"Refresh chat devices" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
@@ -153,6 +153,11 @@ __attribute__((constructor)) static void install(void) {
         if (modern) {
             INSTALL(newReceipt,receipt26,"XMPPConnectionMain","processIncomingReceiptStanza:","v24@0:8@16");
         } else {
+            Method generator = class_getClassMethod(objc_lookUpClass("XMPPStanza"),sel_registerName("generateUniqueMessageIdentifierWithUserJID:"));
+            if (generator && !strcmp(method_getTypeEncoding(generator),"@24@0:8@16")) {
+                generateOriginal = (__typeof__(generateOriginal))method_getImplementation(generator);
+                method_setImplementation(generator,(IMP)generateForInsert);
+            }
             INSTALL(delayOriginal,delayProbe,"WASyncManager","remainingQuerySyncBackoffForMetadataProtocolKey:context:","d32@0:8@16Q24");
             INSTALL(pendingOriginal,dispatchProbe,"WASyncManager","sendPendingDevicesQuerySyncRequestWithContext:","v24@0:8Q16");
             INSTALL(mutableChat,sessionAddress,"WAMutableChatSession","chatJID","@16@0:8");

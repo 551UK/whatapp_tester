@@ -3,6 +3,8 @@
 #import <CommonCrypto/CommonDigest.h>
 @interface NSObject (WAMCAttributes)
 - (id)stanza;
+- (id)stanzaIDs;
+- (id)rawType;
 - (id)firstChildWithName:(NSString *)name;
 - (id)childrenWithName:(NSString *)name;
 - (id)attributeByName:(NSString *)name;
@@ -84,6 +86,14 @@ static NSString *routes(id stanza,id connection) {
             [stanza firstChildWithName:@"device-identity"] ? @"yes":@"no",[stanza attributeByName:@"phash"] ? @"yes":@"no"];
 }
 
+static NSData *digestOf(id value) {
+    if (![value isKindOfClass:NSString.class] || ![value length] || [value length] > 512) return nil;
+    NSData *data = [value dataUsingEncoding:NSUTF8StringEncoding];
+    if (!data.length) return nil;
+    unsigned char bytes[CC_SHA256_DIGEST_LENGTH];
+    CC_SHA256(data.bytes,(CC_LONG)data.length,bytes);
+    return [NSData dataWithBytes:bytes length:sizeof bytes];
+}
 static NSString *queryStatus;
 #import "Delivery.h"
 #import "Route.h"
@@ -91,7 +101,7 @@ static void armTest(BOOL account,id peer) {
     __block NSUInteger test;
     @synchronized(traceLock) {
         test = ++generation;
-        trialResult = nil;
+        trialResult = nil; expectedID = nil;
         backfillState = hashState = dropState = nil;
         trial = account;
         trialPeer = peer;
@@ -108,26 +118,47 @@ static void armTest(BOOL account,id peer) {
     });
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 90 * NSEC_PER_SEC),dispatch_get_main_queue(),^{
         @synchronized(traceLock) {
-            if (test == generation) { watching = NO; token = nil; }
+            if (test == generation) { watching = NO; token = nil; expectedID = nil; }
         }
     });
 }
 
+static void recordType(id type) {
+    if (!type) type = @"untyped";
+    if (![@[@"untyped",@"delivery",@"retry",@"read",@"sender",@"error",@"inactive",@"played"] containsObject:type]) type = @"other";
+    if (!receiptSummary) receiptSummary = type;
+    else if (![receiptSummary containsString:type]) receiptSummary = [receiptSummary stringByAppendingFormat:@", %@",type];
+}
+static void inspectBatch(id wrapper) {
+    if (!watching) return;
+    @try {
+        id stanza = [wrapper respondsToSelector:@selector(stanza)] ? [wrapper stanza] : wrapper;
+        if (![stanza isKindOfClass:NSClassFromString(@"XMPPReceiptStanza")]) return;
+        id ids = [stanza stanzaIDs];
+        if (![ids conformsToProtocol:@protocol(NSFastEnumeration)]) return;
+        id type = [stanza rawType];
+        for (id item in ids) {
+            NSData *candidate = digestOf(item);
+            @synchronized(traceLock) {
+                if (!watching || !token) return;
+                if ([token isEqual:candidate]) { recordType(type); return; }
+            }
+        }
+    } @catch (NSException *exception) { /* Observation is optional. */ }
+}
 static void inspectStanza(id stanza, int kind, id connection) {
     if (!watching) return;
     if (kind && [stanza respondsToSelector:@selector(stanza)]) stanza = [stanza stanza];
     if (![stanza respondsToSelector:@selector(attributeByName:sanitize:)]) return;
     NSString *identifier = textAttr(stanza,@"id");
-    if (![identifier isKindOfClass:NSString.class] || !identifier.length || identifier.length > 512) return;
-    NSData *data = [identifier dataUsingEncoding:NSUTF8StringEncoding];
-    if (!data.length) return;
-    unsigned char bytes[CC_SHA256_DIGEST_LENGTH];
-    CC_SHA256(data.bytes,(CC_LONG)data.length,bytes);
-    NSData *digest = [NSData dataWithBytes:bytes length:sizeof bytes];
+    NSData *digest = digestOf(identifier);
+    if (!digest) return;
     @synchronized(traceLock) {
         if (!watching) return;
         if (kind == 0) {
             if (!token) {
+                if (expectedID && ![digest isEqual:expectedID]) return;
+                if (expectedID) trialResult = @"ID input LID • send matched";
                 token = digest;
                 selected = YES;
                 @try { routeSummary = routes(stanza,connection); }
@@ -146,10 +177,7 @@ static void inspectStanza(id stanza, int kind, id connection) {
             if (!ackSummary) ackSummary = [NSString stringWithFormat:@"ACK error %@ • refresh %@ • hash %@",code,flag,textAttr(stanza,@"phash") ? @"yes" : @"no"];
         } else {
             id type = textAttr(stanza,@"type");
-            if (!type) type = @"untyped";
-            if (![@[@"untyped",@"delivery",@"retry",@"read",@"sender",@"error",@"inactive",@"played"] containsObject:type]) type = @"other";
-            if (!receiptSummary) receiptSummary = type;
-            else if (![receiptSummary containsString:type]) receiptSummary = [receiptSummary stringByAppendingFormat:@", %@",type];
+            recordType(type);
         }
     }
 }
@@ -160,10 +188,11 @@ static void observe(id stanza,int kind,id connection) {
     }
     @try { inspectStanza(stanza,kind,connection); }
     @catch (NSException *exception) {
-        @synchronized(traceLock) { watching = NO; token = nil; selected = YES; routeSummary = @"Inspection failed"; }
+        @synchronized(traceLock) { watching = NO; token = nil; expectedID = nil; selected = YES; routeSummary = @"Inspection failed"; }
     }
 }
 static void receipt26(id obj,SEL cmd,id stanza) {
+    inspectBatch(stanza);
     observe(stanza,2,obj);
     newReceipt(obj,cmd,stanza);
 }
@@ -172,6 +201,7 @@ static void rawAck(id obj,SEL cmd,id stanza) {
     originalRawAck(obj,cmd,stanza);
 }
 static void receipt(id obj,SEL cmd,id stanza,id date,BOOL nse) {
+    inspectBatch(stanza);
     observe(stanza,2,obj);
     originalReceipt(obj,cmd,stanza,date,nse);
 }

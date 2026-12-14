@@ -1,8 +1,10 @@
-# WAMigrationCompat 0.4.0
+# WAMigrationCompat 0.5.0
 
 ## Combined experiment on 25.1.80
 
-In a private chat choose **WA → Refresh + verified route**. This requests a recipient LID if applicable and a device refresh for the peer and available local phone identity. When the blue button shows **OK**, send one new text in that chat within 30 seconds. OK refers only to the device callback. Address lookup runs independently and can still be pending. The alternate route is limited to this peer. Reopen WA for the result. The trace selects the first outgoing stanza, so avoid simultaneous sends.
+The combined option also tries the verified local LID as input to the native message ID generator during the selected insertion. **ID input LID • send matched** means the transmitted ID matched that generated value. **Route scoped • ID unchanged** means no substitution was observed. Neither confirms delivery. The separate address test keeps the original identifier input.
+
+In a private chat choose **WA → Refresh + LID message ID**. This requests a recipient LID if applicable and a device refresh for the peer and available local phone identity. When the blue button shows **OK**, send one new text in that chat within 30 seconds. OK refers only to the device callback. Address lookup runs independently and can still be pending. The alternate route is limited to this peer. Reopen WA for the result. The trace selects the first outgoing stanza, so avoid simultaneous sends.
 
 ## Device refresh on 25.1.80
 

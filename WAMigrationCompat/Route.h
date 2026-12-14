@@ -30,6 +30,24 @@ static NSString *modeReport(void) {
     }
 }
 static atomic_bool inScope;
+static id (*generateOriginal)(id,SEL,id);
+static NSData *expectedID;
+static id generateForInsert(id obj,SEL cmd,id sender) {
+    if (!atomic_load(&inScope)) return generateOriginal(obj,cmd,sender);
+    NSMutableDictionary *dict = NSThread.currentThread.threadDictionary;
+    NSArray *scope = dict[scopeKey];
+    if (scope.count != 7 || ![sender isEqual:scope[4]]) return generateOriginal(obj,cmd,sender);
+    // Limit substitution to one matching generator call on this transaction thread.
+    dict[scopeKey] = [scope subarrayWithRange:NSMakeRange(0,4)];
+    id result = generateOriginal(obj,cmd,scope[5]);
+    @synchronized(traceLock) {
+        if (watching && generation == [scope[6] unsignedIntegerValue]) {
+            expectedID = digestOf(result);
+            trialResult = @"ID input LID • awaiting send";
+        }
+    }
+    return result;
+}
 static id projected(id obj,id native) {
     if (!atomic_load(&inScope)) return native;
     NSArray *scope = NSThread.currentThread.threadDictionary[scopeKey];
@@ -39,7 +57,7 @@ static id projected(id obj,id native) {
 static id sessionAddress(id obj,SEL cmd) { return projected(obj,mutableChat(obj,cmd)); }
 static id managedAddress(id obj,SEL cmd) { return projected(obj,managedChat(obj,cmd)); }
 
-static NSArray *resolvePair(id tx,NSString **reason) {
+static NSArray *resolvePair(id tx,NSString **reason,NSUInteger test,BOOL combined) {
     id session = [tx chatSession];
     if (![session respondsToSelector:@selector(isIndividualChat)] || ![session isIndividualChat] ||
         ![session respondsToSelector:@selector(isMessageYourself)] || [session isMessageYourself]) return nil;
@@ -58,6 +76,10 @@ static NSArray *resolvePair(id tx,NSString **reason) {
     if ([provider isEqualToSelfUserJID:lid] || ![[service fetchPhoneNumberForUserJID:lid] isEqual:phone]) {
         *reason = @"Stock • mapping unconfirmed"; return nil;
     }
+    id own = [provider userJID];
+    if (combined && generateOriginal && [addressType(own) isEqual:@"phone"] &&
+        [provider isEqualToSelfUserJID:own] && [provider isEqualToSelfUserJID:[provider lidUserJID]])
+        return @[session,managed,phone,lid,own,[provider lidUserJID],@(test)];
     return @[session,managed,phone,lid];
 }
 
@@ -74,7 +96,7 @@ static id insertOutgoing(id tx,SEL cmd,int type,unsigned long long caps,BOOL eph
     if (test) {
         NSString *reason = nil;
         @try {
-            if (!expected || [expected isEqual:[[tx chatSession] chatJID]]) scope = resolvePair(tx,&reason);
+            if (!expected || [expected isEqual:[[tx chatSession] chatJID]]) scope = resolvePair(tx,&reason,test,expected != nil);
         }
         @catch (NSException *exception) { reason = @"Stock • lookup unavailable"; }
         @synchronized(traceLock) {
@@ -82,7 +104,7 @@ static id insertOutgoing(id tx,SEL cmd,int type,unsigned long long caps,BOOL eph
             else if (scope || reason) {
                 deadline = 0;
                 trialPeer = nil;
-                trialResult = reason ?: @"Verified pair • insert scoped";
+                trialResult = reason ?: @"Route scoped • ID unchanged";
             }
         }
     }

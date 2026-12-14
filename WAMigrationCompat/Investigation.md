@@ -34,3 +34,11 @@ The two individual tests in 0.4.0 are independent. Refresh chat devices asks for
 The legacy resend handler at 0x2c270e0 requests a device query with context 6. In remainingQuerySyncBackoffForMetadataProtocolKey:context: at 0x2c833fc, contexts 6 and 7 return zero for the local delay. The combined experiment requests that built-in query once. It leaves the app's scheduling, network handling and server responses intact. The delay and pending dispatch indicators are app-wide observations for context 6 during that request. A dispatch observation does not prove transmission. The separate LID lookup follows the nil completion call at 0x2c7d400.
 
 The trace also checks for matching message IDs in device backfill decisions, participant hash mismatch reports and send failures. These callbacks preserve native results. Absence of a report does not establish success.
+
+## 0.5.0 sender input and receipt coverage
+
+On 0.4.0 the old client produced two encrypted LID targets and a matching ACK without an explicit error. The test still showed one tick. The device query completed, dispatch was seen, no delay measurement was captured and the backfill decision was negative. This weakens the address-only explanation.
+
+The call at 0x2ee4048 takes the account userJID. The newer call at 0x431a420 passes lidUserJID through the class selector stub at 0x6ba0c10. Both generators consume stringRepresentation and random data. There is no evidence the server validates this input. The combined experiment changes the input once if both identities are recognized as self. The original generator supplies the ID. A temporary digest compares the result with the outgoing stanza.
+
+The receipt handlers read stanzaIDs at 0x311b028 and 0x818ee0. The trace now checks this collection in addition to the top-level ID, including receipts for multiple messages. The trace leaves receipt processing and tick state alone.
