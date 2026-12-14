@@ -169,7 +169,7 @@ static void receipt(id obj,SEL cmd,id stanza,id date,BOOL nse) {
 static NSString *traceStatus(void) {
     @synchronized(traceLock) {
         if (!originalRawAck || (!originalReceipt && !newReceipt)) return @"Trace hooks unavailable";
-        if (!generation) return @"Test idle";
+        if (!generation || (!watching && !selected && !deadline)) return @"Test idle";
         if (!selected) return watching ? @"Waiting for next message" : @"No message ID captured";
         return [NSString stringWithFormat:@"%@ • %@\nReceipt types: %@\n%@",watching ? @"Tracking" : @"Ended",ackSummary ?: @"No matching ACK observed",receiptSummary ?: @"none observed",routeSummary ?: @""];
     }

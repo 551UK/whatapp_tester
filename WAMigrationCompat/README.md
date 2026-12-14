@@ -1,4 +1,10 @@
-# WAMigrationCompat 0.3.0
+# WAMigrationCompat 0.3.1
+
+## Device refresh on 25.1.80
+
+In a private chat tap **WA → Refresh chat devices**. This asks the app to query that recipient’s devices once. It cancels any armed address trial. **OK** means the app returned success, which may include an empty lookup. It does not confirm a change to the cache or message delivery. Send one new plain text after OK. The normal send is observed for 90 seconds. **!** or **?** means open the panel for the reason. The app controls network scheduling and backoff. No keys are deleted and no messages are resent.
+
+## Separate address test
 
 Experimental rootless build. Default sending is unchanged. WhatsApp 26.46.74 is read only. On 25.1.80 open an existing private chat and use **WA → Send with verified LID (30s)** before sending one short, non-sensitive text. Only the first eligible outgoing insertion within the window can use the alternate address. Avoid concurrent sends. Closing the app cancels the test.
 

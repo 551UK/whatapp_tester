@@ -1,8 +1,8 @@
 Package: com.551uk.wamigrationcompat
 Name: WAMigrationCompat
-Version: 0.3.0
+Version: 0.3.1
 Architecture: iphoneos-arm64
-Description: Verified address insertion trial on 25.1.80 and read-only comparison on 26.46.74. Rootless.
+Description: Device refresh and verified address trial on 25.1.80 and read-only comparison on 26.46.74. Rootless.
 Maintainer: 551UK
 Author: 551UK
 Section: Tweaks

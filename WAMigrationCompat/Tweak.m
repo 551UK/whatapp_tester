@@ -24,6 +24,7 @@ static Method checked(const char *name,const char *key,const char *encoding) {
              method_setImplementation(m,(IMP)replacement); } \
 } while (0)
 
+#import "DeviceRefresh.h"
 static NSString *installedVersion;
 static char panelKey;
 @interface WAMCPanel : NSObject
@@ -46,11 +47,19 @@ static char panelKey;
     BOOL ready = supported && originalSend && originalRawAck && (originalReceipt || newReceipt);
     NSString *report = [NSString stringWithFormat:@"WhatsApp %@\n%@\n%@",installedVersion ?: @"unknown", [installedVersion isEqual:@"25.1.80"] ? modeReport() : @"Read only",
         ready ? traceStatus() : (supported ? @"Required send or receipt hook unavailable" : @"Unsupported version")];
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"WAMigrationCompat 0.3.0" message:report preferredStyle:UIAlertControllerStyleAlert];
-    if (ready && available()) [alert addAction:[UIAlertAction actionWithTitle:@"Send with verified LID (30s)" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+    if (queryStatus) report = [NSString stringWithFormat:@"%@\n%@",queryStatus,report];
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"WAMigrationCompat 0.3.1" message:report preferredStyle:UIAlertControllerStyleAlert];
+    if (!queryPending && [installedVersion isEqual:@"25.1.80"]) {
+        __weak UIViewController *presenter = vc;
+        __weak UIButton *button = objc_getAssociatedObject(window,&panelKey);
+        [alert addAction:[UIAlertAction actionWithTitle:@"Refresh chat devices" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+            refreshDevices(presenter,button);
+        }]];
+    }
+    if (ready && !queryPending && available()) [alert addAction:[UIAlertAction actionWithTitle:@"Send with verified LID (30s)" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
         armTest(YES);
     }]];
-    if (ready) [alert addAction:[UIAlertAction actionWithTitle:@"Test next message (90s)" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+    if (ready && !queryPending) [alert addAction:[UIAlertAction actionWithTitle:@"Test next message (90s)" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
         armTest(NO);
     }]];
     [alert addAction:[UIAlertAction actionWithTitle:@"Close" style:UIAlertActionStyleCancel handler:nil]];

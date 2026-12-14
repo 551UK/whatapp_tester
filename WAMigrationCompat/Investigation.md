@@ -1,0 +1,30 @@
+# One-to-one delivery comparison
+
+Scope covers standard iOS WhatsApp 25.1.80 and 26.46.74. These are static observations and opt-in client tests. The server and recipient processing paths are not available in the sender IPA.
+
+## What the captures establish
+
+Both sends had two encrypted participant entries of type msg, one for the chat and one for the local account. Both had matching acknowledgements without explicit errors or refresh_lid. Neither showed a top-level encrypted element, device identity element or outgoing phash. The newer client showed delivery even though the trace detected no receipt. Receipt absence in this panel is inconclusive. Only the address family differed among these observed fields. Device role, registration and software version were not controlled independently.
+
+## Code reviewed
+
+Offsets below are hexadecimal file offsets in the inspected arm64 images. They are evidence for review only. No offset patches are used.
+
+| Path | 25.1.80 | 26.46.74 | Interpretation |
+|---|---|---|---|
+| Chat insertion in WhatsApp | 2ee3ffc reads chatJID, 2ee41d4 requests outbox configuration, 2ee449c creates recipients | 431a430 reads chatJID, 431a62c requests configuration, 431a7f0 creates recipients | Test a verified alias at creation, before the encryption task. Changing just outgoingChatJID did not change the captured targets. |
+| Message identifier in WhatsApp | 2ee4038 reads userJID | 431a418 reads lidUserJID | The identifier uses sender data and randomness. A different seed does not establish a validation failure. |
+| Encryption request in WhatsApp | WARegularMessagingSendTask at 1ced704 uses an error output | WAE2EEMessagingSendTask at 81d70c uses a completion | Different pipelines. Both observed messages still had two encrypted entries. No cryptographic state is edited. |
+| Server acknowledgement in WhatsApp | 2c2a3bc compares error to zero | 82afc4 checks 500 and 82b22c checks 419 | No applicable nonzero code observed. No blind resend. |
+| Incoming receipt in WhatsApp | 311ad60 uses three arguments | a8e4b0 uses one | Use the correct callback for each release. Batch and alternate receipt paths remain possible. |
+| Device reconciliation in WhatsApp | 2c2a9d4 compares the server participant hash and 2c270e8 invokes device query with context 6 | b0ef20 also evaluates device hashes | A manual native device query tests stale device state without modifying addresses. Outgoing phash absence does not determine what the server returned. |
+
+## Timing and registration
+
+In 25.1.80 SharedModules, the sync error parser at 1493e9c checks for an error element. It reads code and backoff. Missing or invalid details can produce the fallback error 520 and 10,800 seconds at 1493fac. A device sync response handler calls this parser at 960d38. That is a delay after an error, not a timer triggered by registration. The numeric error inside a sync response is separate from a message acknowledgement. Other three-hour constants include media routing and status logic.
+
+The newer release includes primary identity refresh, scoped encryption sessions and companion contact mapping repair. Feature presence alone does not tell us whether these ran for a specific message. The same applies to registration markers, privacy tokens and server configuration. Changing these without a demonstrated failure could disrupt working reception or linked devices.
+
+## Test boundaries
+
+The two options in 0.3.1 are independent. Refresh chat devices asks for the current private peer only. A positive callback can also mean that the app filtered all query candidates. Send with verified LID requires an exact round trip and a consistent local identity. It applies only during a matching insertion. A screenshot of an address change is not a delivery test. Use direct recipient confirmation of the same new text.
