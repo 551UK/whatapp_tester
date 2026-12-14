@@ -94,6 +94,7 @@ static NSData *digestOf(id value) {
     CC_SHA256(data.bytes,(CC_LONG)data.length,bytes);
     return [NSData dataWithBytes:bytes length:sizeof bytes];
 }
+static NSString *shortCode(NSData *digest);
 static NSString *queryStatus;
 #import "Delivery.h"
 #import "Route.h"
@@ -161,7 +162,7 @@ static void inspectStanza(id stanza, int kind, id connection) {
                 if (expectedID) trialResult = @"ID input LID • send matched";
                 token = digest;
                 selected = YES;
-                @try { routeSummary = routes(stanza,connection); }
+                @try { routeSummary = [NSString stringWithFormat:@"Send %@ • %@",shortCode(digest),routes(stanza,connection)]; }
                 @catch (NSException *exception) { routeSummary = @"Target lookup unavailable"; }
             }
             return;

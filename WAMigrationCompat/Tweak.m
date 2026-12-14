@@ -26,6 +26,7 @@ static Method checked(const char *name,const char *key,const char *encoding) {
 } while (0)
 
 #import "DeviceRefresh.h"
+#import "Linked.h"
 static NSString *installedVersion;
 static char panelKey;
 @interface WAMCPanel : NSObject
@@ -50,7 +51,8 @@ static char panelKey;
         ready ? traceStatus() : (supported ? @"Required send or receipt hook unavailable" : @"Unsupported version")];
     NSString *extra = deliveryReport();
     if (extra.length) report = [NSString stringWithFormat:@"%@\n%@",report,extra];
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"WAMigrationCompat 0.5.0" message:report preferredStyle:UIAlertControllerStyleAlert];
+    if (supported) report = [report stringByAppendingString:linkedReport()];
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"WAMigrationCompat 0.6.0" message:report preferredStyle:UIAlertControllerStyleAlert];
     if (!queryPending && [installedVersion isEqual:@"25.1.80"]) {
         __weak UIViewController *presenter = vc;
         __weak UIButton *button = objc_getAssociatedObject(window,&panelKey);
@@ -66,6 +68,15 @@ static char panelKey;
     }]];
     if (ready && !queryPending) [alert addAction:[UIAlertAction actionWithTitle:@"Test next message (90s)" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
         queryStatus = nil; armTest(NO,nil);
+    }]];
+    if (supported) [alert addAction:[UIAlertAction actionWithTitle:@"Compare latest message" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+        NSString *info = localRecord(vc);
+        UIAlertController *record = [UIAlertController alertControllerWithTitle:@"Linked comparison" message:info preferredStyle:UIAlertControllerStyleAlert];
+        [record addAction:[UIAlertAction actionWithTitle:@"Close" style:UIAlertActionStyleCancel handler:nil]];
+        [vc presentViewController:record animated:YES completion:nil];
+    }]];
+    if (handleOriginal && discardOriginal && !linkedActive) [alert addAction:[UIAlertAction actionWithTitle:@"Watch linked copies (90s)" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+        startLinked();
     }]];
     [alert addAction:[UIAlertAction actionWithTitle:@"Close" style:UIAlertActionStyleCancel handler:nil]];
     [vc presentViewController:alert animated:YES completion:nil];
@@ -149,6 +160,8 @@ __attribute__((constructor)) static void install(void) {
         BOOL modern = [installedVersion isEqual:@"26.46.74"];
         if (!modern && ![installedVersion isEqual:@"25.1.80"]) return;
         traceLock = [NSObject new];
+        INSTALL(handleOriginal,handleLinked,"XMPPConnectionMain","handleIncomingMessageStanza:","B24@0:8@16");
+        INSTALL(discardOriginal,discardLinked,"XMPPConnectionMain","ackAndDropIncomingMessageStanza:withMessageDropReason:","v32@0:8@16q24");
         INSTALL(originalRawAck,rawAck,"XMPPConnectionMain","processIncomingAckStanza:","v24@0:8@16");
         if (modern) {
             INSTALL(newReceipt,receipt26,"XMPPConnectionMain","processIncomingReceiptStanza:","v24@0:8@16");

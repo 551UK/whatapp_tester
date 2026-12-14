@@ -1,4 +1,10 @@
-# WAMigrationCompat 0.5.0
+# WAMigrationCompat 0.6.0
+
+## Linked comparison on either version
+
+Open the same chat on both devices and tap **WA → Compare latest message**. If the newest message is outgoing, compare its eight-character code and raw local status. A matching code is evidence of the same message in both local histories. Receipt state can differ between clients. Neither code proves receipt by the contact.
+
+For a live comparison, select **Watch linked copies (90s)** on the receiving linked phone. Leave WhatsApp open there. On the sending phone select **Test next message (90s)** and send one new text. Compare the Send code with the linked watch results. An arrival means the app saw a same-account copy. A drop is the app's own decision for that copy. An empty result can also mean another processing path, a missed hook or unrecognized self address. Watch keeps up to four short hashes with event labels in memory for three minutes. No chat text is read.
 
 ## Combined experiment on 25.1.80
 

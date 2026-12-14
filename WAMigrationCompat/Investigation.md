@@ -42,3 +42,9 @@ On 0.4.0 the old client produced two encrypted LID targets and a matching ACK wi
 The call at 0x2ee4048 takes the account userJID. The newer call at 0x431a420 passes lidUserJID through the class selector stub at 0x6ba0c10. Both generators consume stringRepresentation and random data. There is no evidence the server validates this input. The combined experiment changes the input once if both identities are recognized as self. The original generator supplies the ID. A temporary digest compares the result with the outgoing stanza.
 
 The receipt handlers read stanzaIDs at 0x311b028 and 0x818ee0. The trace now checks this collection in addition to the top-level ID, including receipts for multiple messages. The trace leaves receipt processing and tick state alone.
+
+## 0.6.0 linked-device evidence
+
+0.5.0 matched the sender LID experiment to the actual outgoing ID. A single tick remained visible. Further ID changes are low priority. Both versions expose WAMutableChatSession.lastMessage, WAMessage.messageID and WAMessageIDBase.stanzaID. Compare the first four SHA-256 bytes of that ID independently of the earlier trace. Numeric local statuses are left untranslated across versions.
+
+For live linked copies the two incoming handlers are at 0x3118e74 and 0x4af324. The explicit ACK-and-drop paths are at 0x3118d94 and 0x30b57d8. Neither hook changes processing. A match on a linked device establishes an independent observation on the sender's account only. It cannot establish what happened to the recipient copy.
