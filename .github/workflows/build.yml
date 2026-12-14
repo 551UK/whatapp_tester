@@ -7,16 +7,22 @@ permissions:
   contents: write
 concurrency:
   group: tester-release
-  cancel-in-progress: false
+  cancel-in-progress: true
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - name: Install Theos and packaging tools
         run: |
-          brew install ldid dpkg make
+          sudo apt-get update
+          sudo apt-get install -y build-essential fakeroot rsync curl perl zip git libxml2 libtinfo6 ldid xz-utils
           git clone --recursive https://github.com/theos/theos.git "$HOME/theos"
+          mkdir -p "$HOME/theos/toolchain"
+          curl -fL --retry 3 https://github.com/L1ghtmann/llvm-project/releases/latest/download/iOSToolchain-x86_64.tar.xz | tar -xJf - -C "$HOME/theos/toolchain"
+          test -x "$HOME/theos/toolchain/linux/iphone/bin/clang"
+          "$HOME/theos/toolchain/linux/iphone/bin/clang" --version
           git clone --depth 1 --filter=blob:none --sparse https://github.com/theos/sdks.git "$RUNNER_TEMP/ios-sdks"
           git -C "$RUNNER_TEMP/ios-sdks" sparse-checkout set iPhoneOS16.5.sdk
           cp -R "$RUNNER_TEMP/ios-sdks/iPhoneOS16.5.sdk" "$HOME/theos/sdks/"
@@ -25,7 +31,7 @@ jobs:
         run: |
           mkdir -p layout/usr/share/doc/com.551uk.waosversion-tester
           cp LICENSE layout/usr/share/doc/com.551uk.waosversion-tester/copyright
-          gmake package FINALPACKAGE=1 TARGET=iphone:clang:16.5:14.0 THEOS_PACKAGE_SCHEME=
+          make package FINALPACKAGE=1 TARGET=iphone:clang:16.5:14.0 THEOS_PACKAGE_SCHEME=
       - name: Verify package
         shell: bash
         run: |
@@ -48,10 +54,40 @@ jobs:
           test ! -e "$root/var/jb"
           test ! -e "$root/Library/PreferenceBundles"
           test ! -e "$root/Library/PreferenceLoader"
-          lipo "$binary" -verify_arch arm64 arm64e
-          xcrun vtool -arch arm64 -show-build "$binary" | grep -E 'minos +14[.]0([.]0)?$'
-          links="$(otool -L "$binary")"
-          [[ "$links" != *"/var/jb/"* ]]
+          python3 - "$binary" <<'PY'
+          import struct, sys
+          data = open(sys.argv[1], "rb").read()
+          magic, count = struct.unpack_from(">II", data)
+          assert magic in (0xcafebabe, 0xcafebabf), "Expected universal Mach-O"
+          found = set()
+          for i in range(count):
+              if magic == 0xcafebabe:
+                  cpu, sub, offset, size, _ = struct.unpack_from(">IIIII", data, 8 + 20*i)
+              else:
+                  cpu, sub, offset, size, _, _ = struct.unpack_from(">IIQQII", data, 8 + 32*i)
+              if cpu != 0x0100000c:
+                  continue
+              found.add(sub & 0xffffff)
+              assert struct.unpack_from("<I", data, offset)[0] == 0xfeedfacf
+              ncmds = struct.unpack_from("<I", data, offset+16)[0]
+              pos = offset+32
+              versions = []
+              for _ in range(ncmds):
+                  cmd, length = struct.unpack_from("<II", data, pos)
+                  assert length >= 8 and pos+length <= offset+size
+                  if cmd == 0x32:
+                      platform, minimum = struct.unpack_from("<II", data, pos+8)
+                      assert platform == 2
+                      versions.append(minimum)
+                  elif cmd == 0x25:
+                      versions.append(struct.unpack_from("<I", data, pos+8)[0])
+                  if cmd & 0x7fffffff in (0xc, 0xd, 0x18, 0x1f, 0x20, 0x23):
+                      assert b"/var/jb/" not in data[pos:pos+length]
+                  pos += length
+              assert versions and all(v == 0x0e0000 for v in versions), f"Unexpected deployment target: {versions}"
+          assert {0,2}.issubset(found), f"Missing arm64/arm64e: {found}"
+          print("Verified both architectures, iOS 14 deployment and rootful linkage")
+          PY
           python3 - "$root" "$RUNNER_TEMP/metadata" <<'PY'
           import pathlib, re, subprocess, sys
           pattern = re.compile(rb"wa[\s_-]*" + b"im" + b"mortal", re.I)
