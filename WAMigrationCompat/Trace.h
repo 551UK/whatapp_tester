@@ -84,10 +84,39 @@ static NSString *routes(id stanza,id connection) {
             [stanza firstChildWithName:@"device-identity"] ? @"yes":@"no",[stanza attributeByName:@"phash"] ? @"yes":@"no"];
 }
 
-static void armTest(void) {
+// Only change the native one-to-one selector before the first outgoing
+// stanza. No JIDs, keys, session records or ciphertext are rewritten.
+static long long (*nativeAddressMode)(id,SEL);
+static BOOL trial;
+static int modeReads;
+static long long lastMode;
+static NSTimeInterval deadline;
+static long long addressMode(id obj,SEL cmd) {
+    long long actual = nativeAddressMode(obj,cmd);
+    if (!watching) return actual;
+    @synchronized(traceLock) {
+        if (!watching || selected || CACurrentMediaTime() >= deadline) return actual;
+        ++modeReads;
+        lastMode = actual;
+        return trial && actual >= 0 && actual <= 2 ? 2 : actual;
+    }
+}
+static NSString *modeReport(void) {
+    @synchronized(traceLock) {
+        if (!nativeAddressMode) return @"Address test unavailable";
+        if (!generation) return @"Default routing";
+        NSString *label = trial ? @"Account test" : @"Default";
+        if (!modeReads) return [label stringByAppendingString:@" • no mode reads"];
+        return [NSString stringWithFormat:@"%@ • reads %d • native %lld",label,modeReads,lastMode];
+    }
+}
+static void armTest(BOOL account) {
     __block NSUInteger test;
     @synchronized(traceLock) {
         test = ++generation;
+        modeReads = 0;
+        trial = account;
+        deadline = CACurrentMediaTime() + 30;
         token = nil;
         selected = NO;
         ackSummary = receiptSummary = routeSummary = nil;
@@ -142,6 +171,9 @@ static void inspectStanza(id stanza, int kind, id connection) {
 }
 static void observe(id stanza,int kind,id connection) {
     if (!watching) return;
+    if (kind == 0) {
+        @synchronized(traceLock) { deadline = 0; }
+    }
     @try { inspectStanza(stanza,kind,connection); }
     @catch (NSException *exception) {
         @synchronized(traceLock) { watching = NO; token = nil; selected = YES; routeSummary = @"Inspection failed"; }

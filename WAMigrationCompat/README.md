@@ -1,9 +1,11 @@
-# WAMigrationCompat 0.2.0
+# WAMigrationCompat 0.2.1
 
-Rootless comparison build for WhatsApp 25.1.80 and 26.46.74. Replaces 0.1.4. All migration overrides are removed. Previous mode preferences are ignored. This build observes sends and receipts without changing delivery.
+Rootless iOS 15+. WhatsApp 25.1.80 uses stock behaviour until you tap **Test account route (30s)**. Version 26.46.74 remains read only.
 
-Tap the blue WA button in a private chat, select Test next message, send one short text and reopen the panel after 20 seconds. Confirm receipt with the other person. Test on the working client too if already available. Keep existing registration and app data intact. Crop screenshots to the panel.
+In an ordinary private chat tap WA, select Test account route and send one harmless text immediately. Keep WhatsApp open and check the panel after 20 seconds. Confirm delivery with the recipient. Use Test next message for a stock comparison.
 
-Each target shows its relationship to the destination or local account, address format and encrypted element type. Unmatched can include aliases. The direct field covers the top-level element only. Participants can carry all encrypted elements. The panel lists up to five targets and counts all. Identity and phash indicate presence only.
+During the account test the one-to-one outgoing address property temporarily returns mode 2 for known values. This can affect concurrent sends in the app. The override ends at the first observed send or after 30 seconds, whichever comes first. Selecting the ordinary test cancels the override. Quit and reopen to reset. No persistent setting is written.
 
-A 90-second in-memory digest links the first observed outgoing ID to the first matching message ACK and individual receipt types. Background sends, batched receipts or alternate paths may affect results. No plaintext, key material, target addresses or raw identifiers are logged. No receipt proves who physically read a message.
+Native mode 2 can still resolve to a phone address. Reads count property calls during the window, including unrelated ones. Check To and the chat and own rows for the actual addresses. A matching ACK and a missing receipt can occur even on a delivered message.
+
+The trace matches the first captured message by a temporary in-memory digest for 90 seconds. No plaintext, keys or raw addresses are logged. Crop screenshots to the panel.
