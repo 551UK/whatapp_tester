@@ -2,6 +2,7 @@
 #import <objc/runtime.h>
 #include <stdatomic.h>
 #include <string.h>
+#import "Trace.h"
 
 static NSString *const modeKey = @"com.551uk.wamigrationcompat.mode";
 static int mode;
@@ -19,6 +20,7 @@ static long long state(id obj,SEL sel) {
     return mode ? mode : value;
 }
 static void sendEvent(id obj,SEL sel,id stanza,id completion) {
+    observe(stanza,0);
     ++sends;
     originalSend(obj,sel,stanza,completion);
 }
@@ -75,8 +77,8 @@ static Method checked(const char *name,const char *key,const char *encoding) {
     while (vc.presentedViewController) vc = vc.presentedViewController;
     if (!vc || [vc isKindOfClass:UIAlertController.class]) return;
     NSString *report = [NSString stringWithFormat:
-        @"Active: %@\nOutgoing reads: %d (last native: %@)\nSend calls: %@\nServer ACK calls: %@\nLast code: %@\nNonzero codes: %d (last: %@)\nRetry calls: %@\n\nLast device count: %@\nLast result / server code: %@ / %@\nApp-wide since launch. Relaunch after mode changes.",
-        originalState ? [self label:mode] : @"Getter missing",atomic_load(&reads),
+        @"%@\nActive: %@\nOutgoing reads: %d (last native: %@)\nSend calls: %@\nServer ACK calls: %@\nLast code: %@\nNonzero codes: %d (last: %@)\nRetry calls: %@\n\nLast device count: %@\nLast result / server code: %@ / %@\nApp-wide since launch. Relaunch after mode changes.",
+        traceStatus(),originalState ? [self label:mode] : @"Getter missing",atomic_load(&reads),
         reads ? (id)@(atomic_load(&lastState)) : @"–",
         originalSend ? (id)@(atomic_load(&sends)) : @"–",
         originalAck ? (id)@(atomic_load(&acks)) : @"–",
@@ -86,7 +88,10 @@ static Method checked(const char *name,const char *key,const char *encoding) {
         deviceReads ? (id)@(atomic_load(&lastDevices)) : @"–",
         results ? (id)@(atomic_load(&lastResult)) : @"–",
         results ? (id)@(atomic_load(&resultCode)) : @"–"];
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"WAMigrationCompat 0.1.1" message:report preferredStyle:UIAlertControllerStyleAlert];
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"WAMigrationCompat 0.1.2" message:report preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"Test next message (90s)" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+        armTest();
+    }]];
     for (int i=0;i<3;i++) {
         [alert addAction:[UIAlertAction actionWithTitle:[self label:i] style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
             [NSUserDefaults.standardUserDefaults setInteger:i forKey:modeKey];
@@ -115,8 +120,11 @@ __attribute__((constructor)) static void install(void) {
         if (![app.bundleIdentifier isEqualToString:@"net.whatsapp.WhatsApp"] ||
             ![[app objectForInfoDictionaryKey:@"CFBundleShortVersionString"] isEqual:@"25.1.80"]) return;
         NSNumber *saved = [NSUserDefaults.standardUserDefaults objectForKey:modeKey];
-        mode = saved ? saved.intValue : 2;
+        mode = saved ? saved.intValue : 0;
         if (mode < 0 || mode > 2) mode = 0;
+        traceLock = [NSObject new];
+        INSTALL(originalRawAck,rawAck,"XMPPConnectionMain","processIncomingAckStanza:","v24@0:8@16");
+        INSTALL(originalReceipt,receipt,"XMPPConnectionMain","processIncomingReceiptStanza:dateReceived:isReceivedByNSE:","v36@0:8@16@24B32");
         INSTALL(originalState,state,"WAABProperties","single_e2ee_session_migration_state_outgoing","q16@0:8");
         INSTALL(originalSend,sendEvent,"XMPPConnection","sendMessageStanza:completion:","v32@0:8@16@?24");
         INSTALL(originalAck,ackEvent,"WAMessagingService","didReceiveServerAckForMessageID:deviceJID:onDate:serverErrorCode:","v48@0:8@16@24@32q40");
