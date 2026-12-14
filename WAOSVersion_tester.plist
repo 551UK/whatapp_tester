@@ -2,7 +2,10 @@
     Filter = {
         Bundles = (
             "net.whatsapp.WhatsApp",
-            "net.whatsapp.WhatsAppSMB"
+            "net.whatsapp.WhatsAppSMB",
+            "net.whatsapp.WhatsApp.ServiceExtension",
+            "net.whatsapp.WhatsApp.Intents",
+            "net.whatsapp.WhatsApp.ShareExtension"
         );
     };
 }

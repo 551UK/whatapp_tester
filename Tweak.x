@@ -135,6 +135,7 @@ static CFReadStreamRef _new_CFReadStreamCreateWithFile(CFAllocatorRef alloc, CFU
     return (_orig_CFReadStreamCreateWithFile ?: CFReadStreamCreateWithFile)(alloc, url);
 }
 
+%group SharedVersionReaders
 %hook NSDictionary
 
 + (NSDictionary *)dictionaryWithContentsOfFile:(NSString *)path {
@@ -183,6 +184,8 @@ static CFReadStreamRef _new_CFReadStreamCreateWithFile(CFAllocatorRef alloc, CFU
 
 %end
 
+%end
+
 // -------------------------------------------------------------
 // 2. WhatsApp Root / Expiration Hooks
 // -------------------------------------------------------------
@@ -222,7 +225,6 @@ static CFReadStreamRef _new_CFReadStreamCreateWithFile(CFAllocatorRef alloc, CFU
 // 3. UI Deprecation Warning Modal / Alert & Banner Suppression
 // -------------------------------------------------------------
 // didMoveToWindow runs for every view in the app: decide "banner-like class?" once per class.
-static BOOL gLegacyConnectivityIsolation = NO;
 static CFMutableDictionaryRef gWAIBannerClassCache = NULL;
 static os_unfair_lock gWAIBannerClassLock = OS_UNFAIR_LOCK_INIT;
 
@@ -291,7 +293,6 @@ static void waosversion_tester_scanAndHideOSUpdateBanner(UIView *v, int depth) {
     }
 }
 
-%group LocalBannerView
 %hook UIView
 
 - (void)didMoveToWindow {
@@ -303,8 +304,6 @@ static void waosversion_tester_scanAndHideOSUpdateBanner(UIView *v, int depth) {
         }
     }
 }
-
-%end
 
 %end
 
@@ -381,7 +380,6 @@ static void waosversion_tester_scanAndHideOSUpdateBanner(UIView *v, int depth) {
 @interface WDSBanner : UIView
 @end
 
-%group LocalBannerLayout
 %hook WDSBanner
 
 - (void)layoutSubviews {
@@ -406,10 +404,6 @@ static void waosversion_tester_scanAndHideOSUpdateBanner(UIView *v, int depth) {
 }
 
 - (void)presentViewController:(UIViewController *)viewControllerToPresent animated:(BOOL)flag completion:(void (^)(void))completion {
-    if (gLegacyConnectivityIsolation) {
-        %orig(viewControllerToPresent, flag, completion);
-        return;
-    }
     if (viewControllerToPresent) {
         NSString *className = NSStringFromClass([viewControllerToPresent class]);
         if ([className containsString:@"WAExpired"] ||
@@ -434,8 +428,6 @@ static void waosversion_tester_scanAndHideOSUpdateBanner(UIView *v, int depth) {
     }
     %orig(viewControllerToPresent, flag, completion);
 }
-
-%end
 
 %end
 
@@ -601,25 +593,68 @@ static void waosversion_tester_writeStartupStatus(NSString *status) {
     [status writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:NULL];
 }
 
+static BOOL waosversion_tester_isSelectedExtension(NSString *bundleID) {
+    return [@[
+        @"net.whatsapp.WhatsApp.ServiceExtension",
+        @"net.whatsapp.WhatsApp.Intents",
+        @"net.whatsapp.WhatsApp.ShareExtension"
+    ] containsObject:bundleID ?: @""];
+}
+
+// Shared reporting only. Keep application UI, camera, registration, expiry
+// and integrity logic out of extension processes.
+static void waosversion_tester_installExtensionReporting(void) {
+    waosversion_tester_initSpoofConfig();
+    waosversion_tester_prepareSystemVersionSnapshot();
+    // The IPA places SharedModules in the containing app, not in the appex.
+    NSString *appPath = [[[NSBundle mainBundle] bundlePath] stringByDeletingLastPathComponent];
+    appPath = [appPath stringByDeletingLastPathComponent];
+    if ([appPath hasSuffix:@".app"]) {
+        NSString *framework = [appPath stringByAppendingPathComponent:@"Frameworks/SharedModules.framework/SharedModules"];
+        if (!dlopen(framework.UTF8String, RTLD_LAZY))
+            NSLog(@"[WAOSVersion_tester] Extension SharedModules unavailable: %s", dlerror());
+    }
+    waosversion_tester_installClientPayloadHooks();
+
+    _orig_sysctlbyname = (int (*)(const char *, void *, size_t *, void *, size_t))dlsym(RTLD_NEXT, "sysctlbyname");
+    _orig_sysctl = (int (*)(int *, u_int, void *, size_t *, void *, size_t))dlsym(RTLD_NEXT, "sysctl");
+    _orig_fopen = (FILE *(*)(const char *, const char *))dlsym(RTLD_NEXT, "fopen");
+    _orig_fopen_darwin_extsn = (FILE *(*)(const char *, const char *))dlsym(RTLD_NEXT, "fopen$DARWIN_EXTSN") ?: _orig_fopen;
+    _orig_CFReadStreamCreateWithFile = (CFReadStreamRef (*)(CFAllocatorRef, CFURLRef))dlsym(RTLD_NEXT, "CFReadStreamCreateWithFile");
+    _orig_WABuildHTTPUserAgentString = (NSString *(*)(void))dlsym(RTLD_DEFAULT, "WABuildHTTPUserAgentString");
+    _orig_WASystemVersion = (NSString *(*)(void))dlsym(RTLD_DEFAULT, "WASystemVersion");
+    _orig_WASystemVersionFromOSVersion = (NSString *(*)(NSOperatingSystemVersion))dlsym(RTLD_DEFAULT, "WASystemVersionFromOSVersion");
+    _orig_METAOSGetVersionString = (NSString *(*)(void))dlsym(RTLD_DEFAULT, "METAOSGetVersionString");
+    struct waosversion_tester_rebinding bindings[] = {
+        {"sysctlbyname", (void *)&_new_sysctlbyname, (void **)&_orig_sysctlbyname},
+        {"sysctl", (void *)&_new_sysctl, (void **)&_orig_sysctl},
+        {"fopen", (void *)&_new_fopen, (void **)&_orig_fopen},
+        {"fopen$DARWIN_EXTSN", (void *)&_new_fopen_darwin_extsn, (void **)&_orig_fopen_darwin_extsn},
+        {"CFReadStreamCreateWithFile", (void *)&_new_CFReadStreamCreateWithFile, (void **)&_orig_CFReadStreamCreateWithFile},
+    };
+    waosversion_tester_rebind_symbols(bindings, sizeof(bindings) / sizeof(bindings[0]));
+    // Only rebind optional exports that actually resolve in this process.
+    struct waosversion_tester_rebinding optional[4];
+    size_t count = 0;
+    if (_orig_WABuildHTTPUserAgentString) optional[count++] = (struct waosversion_tester_rebinding){"WABuildHTTPUserAgentString", (void *)&_new_WABuildHTTPUserAgentString, (void **)&_orig_WABuildHTTPUserAgentString};
+    if (_orig_WASystemVersion) optional[count++] = (struct waosversion_tester_rebinding){"WASystemVersion", (void *)&_new_WASystemVersion, (void **)&_orig_WASystemVersion};
+    if (_orig_WASystemVersionFromOSVersion) optional[count++] = (struct waosversion_tester_rebinding){"WASystemVersionFromOSVersion", (void *)&_new_WASystemVersionFromOSVersion, (void **)&_orig_WASystemVersionFromOSVersion};
+    if (_orig_METAOSGetVersionString) optional[count++] = (struct waosversion_tester_rebinding){"METAOSGetVersionString", (void *)&_new_METAOSGetVersionString, (void **)&_orig_METAOSGetVersionString};
+    if (count) waosversion_tester_rebind_symbols(optional, count);
+    waosversion_tester_writeStartupStatus([NSString stringWithFormat:@"WAOSVersion_tester 0.1.3: extension reporting initialized\nBundle: %@\nPayload class: %@\nHTTP user-agent export: %@\nOptional version exports resolved: %zu", NSBundle.mainBundle.bundleIdentifier, NSClassFromString(@"WAPBClientPayload_UserAgent") ? @"present" : @"absent", _orig_WABuildHTTPUserAgentString ? @"present" : @"absent", count]);
+}
+
 %ctor {
     @autoreleasepool {
         if (waosversion_tester_isAppExtensionProcess()) {
+            if (!waosversion_tester_isSelectedExtension(NSBundle.mainBundle.bundleIdentifier)) return;
+            waosversion_tester_writeStartupStatus(@"WAOSVersion_tester 0.1.3: extension constructor entered");
+            waosversion_tester_installExtensionReporting();
+            %init(SharedVersionReaders);
             return;
         }
         NSLog(@"[WAOSVersion_tester] Initializing v%s lightweight dual-layer bypass...", WAOSVERSION_TESTER_VERSION);
-        waosversion_tester_writeStartupStatus(@"WAOSVersion_tester 0.1.2: constructor entered");
-        // iOS 14 connectivity isolation: do not change OS reporting, account,
-        // registration, integrity, expiry, or native/system functions.
-        // Only the local banner-view observation/display hooks are installed.
-        NSOperatingSystemVersion actualOS = NSProcessInfo.processInfo.operatingSystemVersion;
-        gLegacyConnectivityIsolation = (actualOS.majorVersion == 14);
-        if (gLegacyConnectivityIsolation) {
-            %init(LocalBannerView);
-            %init(LocalBannerLayout);
-            waosversion_tester_writeStartupStatus(@"WAOSVersion_tester 0.1.2: iOS 14 local banner isolation complete; network and system hooks not installed");
-            NSLog(@"[WAOSVersion_tester] iOS 14 local banner isolation complete");
-            return;
-        }
+        waosversion_tester_writeStartupStatus(@"WAOSVersion_tester 0.1.3: constructor entered");
         waosversion_tester_initSpoofConfig();
         waosversion_tester_prepareSystemVersionSnapshot();
 
@@ -629,8 +664,7 @@ static void waosversion_tester_writeStartupStatus(NSString *status) {
             NSLog(@"[WAOSVersion_tester] SharedModules could not be loaded: %s", dlerror());
         }
 
-        %init(LocalBannerView);
-        %init(LocalBannerLayout);
+        %init(SharedVersionReaders);
         %init;
         waosversion_tester_installClientPayloadHooks();
         waosversion_tester_installLegacyCallCameraFix();
@@ -740,7 +774,7 @@ static void waosversion_tester_writeStartupStatus(NSString *status) {
         safelyHookSymbolOnce("WAPresentJailbrokenDeviceNotSupportedAlertViewIfNeededWithCompletion", (void *)&_new_PresentJailbrokenNotSupported, (void **)&_orig_WAPresentJailbrokenDeviceNotSupportedAlertViewIfNeededWithCompletion, rootfulHook);
 #endif
 
-        waosversion_tester_writeStartupStatus([NSString stringWithFormat:@"WAOSVersion_tester 0.1.2: initialization completed\nNative function hook API: %@\nWADeprecationBanner: %@\nWABannersManager: %@\nWDSBanner: %@\nWAQuickPromotionsManager: %@", dlsym(RTLD_DEFAULT, "MSHookFunction") ? @"available" : @"unavailable", NSClassFromString(@"WADeprecationBanner") ? @"present" : @"absent", NSClassFromString(@"WABannersManager") ? @"present" : @"absent", NSClassFromString(@"WDSBanner") ? @"present" : @"absent", NSClassFromString(@"WAQuickPromotionsManager") ? @"present" : @"absent"]);
+        waosversion_tester_writeStartupStatus([NSString stringWithFormat:@"WAOSVersion_tester 0.1.3: initialization completed\nNative function hook API: %@\nWADeprecationBanner: %@\nWABannersManager: %@\nWDSBanner: %@\nWAQuickPromotionsManager: %@", dlsym(RTLD_DEFAULT, "MSHookFunction") ? @"available" : @"unavailable", NSClassFromString(@"WADeprecationBanner") ? @"present" : @"absent", NSClassFromString(@"WABannersManager") ? @"present" : @"absent", NSClassFromString(@"WDSBanner") ? @"present" : @"absent", NSClassFromString(@"WAQuickPromotionsManager") ? @"present" : @"absent"]);
         NSLog(@"[WAOSVersion_tester] Active spoof: network=%@ (%@), runtime=%@ (%@)", gNetworkOSVersion, gNetworkOSBuild, gRealVersionStr, gDeviceMachine);
     }
 }

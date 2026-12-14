@@ -10,6 +10,6 @@ The deployment target is iOS 14.0. Version 0.1.1 is arm64-only and uses runtime 
 
 #
 
-## iOS 14 connectivity isolation (0.1.2)
+## Extension experiment (0.1.3)
 
-On iOS 14, this diagnostic build installs only local banner-view/layout hooks, without modifying network payloads, operating system reads, registration, integrity, expiry or native functions. Normal alert presentation is preserved. It is a diagnostic build, not a verified messaging fix. Other OS versions retain the previous behavior. The startup marker identifies the isolation mode.
+Based on the published 0.1.1 main-app behavior. Adds the three audited consumer extension bundle IDs: ServiceExtension, Intents and ShareExtension. Extensions install shared OS/version reporting and payload hooks only, not chat UI, camera, registration, integrity or expiry overrides. Each process writes a local startup marker in its own cache directory. Other extensions are not targeted; no settings are added. Experimental, not a verified messaging fix.
