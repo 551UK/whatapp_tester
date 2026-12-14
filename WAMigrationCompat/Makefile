@@ -6,5 +6,5 @@ include $(THEOS)/makefiles/common.mk
 TWEAK_NAME = WAMigrationCompat
 WAMigrationCompat_FILES = Tweak.m
 WAMigrationCompat_CFLAGS = -fobjc-arc
-WAMigrationCompat_FRAMEWORKS = Foundation UIKit
+WAMigrationCompat_FRAMEWORKS = Foundation UIKit QuartzCore
 include $(THEOS_MAKE_PATH)/tweak.mk

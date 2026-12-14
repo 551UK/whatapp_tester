@@ -1,3 +1,4 @@
+#import <QuartzCore/QuartzCore.h>
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 #include <stdatomic.h>
@@ -65,7 +66,11 @@ static Method checked(const char *name,const char *key,const char *encoding) {
              method_setImplementation(m,(IMP)replacement); } \
 } while (0)
 
+static NSString *installedVersion;
+static char panelKey;
 @interface WAMCPanel : NSObject
++ (void)refresh:(NSNotification *)note;
++ (void)presentIn:(UIWindow *)window;
 @end
 @implementation WAMCPanel
 + (NSString *)label:(int)value {
@@ -73,7 +78,13 @@ static Method checked(const char *name,const char *key,const char *encoding) {
 }
 + (void)show:(UIGestureRecognizer *)gesture {
     if (gesture.state != UIGestureRecognizerStateBegan) return;
-    UIViewController *vc = gesture.view.window.rootViewController;
+    [self presentIn:gesture.view.window];
+}
++ (void)tap:(UIButton *)button {
+    [self presentIn:button.window];
+}
++ (void)presentIn:(UIWindow *)window {
+    UIViewController *vc = window.rootViewController;
     while (vc.presentedViewController) vc = vc.presentedViewController;
     if (!vc || [vc isKindOfClass:UIAlertController.class]) return;
     NSString *report = [NSString stringWithFormat:
@@ -88,7 +99,14 @@ static Method checked(const char *name,const char *key,const char *encoding) {
         deviceReads ? (id)@(atomic_load(&lastDevices)) : @"–",
         results ? (id)@(atomic_load(&lastResult)) : @"–",
         results ? (id)@(atomic_load(&resultCode)) : @"–"];
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"WAMigrationCompat 0.1.2" message:report preferredStyle:UIAlertControllerStyleAlert];
+    if (![installedVersion isEqualToString:@"25.1.80"]) {
+        NSString *reason = [NSString stringWithFormat:@"Installed version %@. Messaging hooks require 25.1.80.",installedVersion ?: @"unavailable"];
+        UIAlertController *info = [UIAlertController alertControllerWithTitle:@"WAMigrationCompat loaded" message:reason preferredStyle:UIAlertControllerStyleAlert];
+        [info addAction:[UIAlertAction actionWithTitle:@"Close" style:UIAlertActionStyleCancel handler:nil]];
+        [vc presentViewController:info animated:YES completion:nil];
+        return;
+    }
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"WAMigrationCompat 0.1.3" message:report preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:@"Test next message (90s)" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
         armTest();
     }]];
@@ -100,9 +118,36 @@ static Method checked(const char *name,const char *key,const char *encoding) {
     [alert addAction:[UIAlertAction actionWithTitle:@"Close" style:UIAlertActionStyleCancel handler:nil]];
     [vc presentViewController:alert animated:YES completion:nil];
 }
-+ (void)attach:(NSNotification *)note {
-    UIWindow *window = note.object;
-    if (![window isKindOfClass:UIWindow.class] || window.windowLevel != UIWindowLevelNormal) return;
++ (void)drag:(UIPanGestureRecognizer *)pan {
+    UIView *button = pan.view;
+    UIWindow *window = button.window;
+    if (!window) return;
+    CGRect area = UIEdgeInsetsInsetRect(window.bounds,window.safeAreaInsets);
+    CGPoint delta = [pan translationInView:window];
+    button.center = CGPointMake(MAX(CGRectGetMinX(area)+24,MIN(CGRectGetMaxX(area)-24,button.center.x+delta.x)),
+                                MAX(CGRectGetMinY(area)+24,MIN(CGRectGetMaxY(area)-24,button.center.y+delta.y)));
+    [pan setTranslation:CGPointZero inView:window];
+}
++ (void)attachWindow:(UIWindow *)window {
+    if (!window.rootViewController || window.hidden || window.alpha < 0.01) return;
+    UIButton *button = objc_getAssociatedObject(window,&panelKey);
+    if (button.superview == window) {
+        [window bringSubviewToFront:button];
+        return;
+    }
+    button = [UIButton buttonWithType:UIButtonTypeCustom];
+    button.frame = CGRectMake(CGRectGetWidth(window.bounds)-56,CGRectGetHeight(window.bounds)*0.35,46,46);
+    button.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleBottomMargin;
+    button.layer.cornerRadius = 23;
+    button.layer.borderWidth = 2;
+    button.layer.borderColor = UIColor.whiteColor.CGColor;
+    button.backgroundColor = [UIColor colorWithRed:0.08 green:0.33 blue:0.85 alpha:1];
+    [button setTitle:@"WA" forState:UIControlStateNormal];
+    button.accessibilityLabel = @"Open WAMigrationCompat";
+    [button addTarget:self action:@selector(tap:) forControlEvents:UIControlEventTouchUpInside];
+    [button addGestureRecognizer:[[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(drag:)]];
+    objc_setAssociatedObject(window,&panelKey,button,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    [window addSubview:button];
     for (UIGestureRecognizer *g in window.gestureRecognizers)
         if ([g.name isEqualToString:modeKey]) return;
     UILongPressGestureRecognizer *press = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(show:)];
@@ -112,13 +157,44 @@ static Method checked(const char *name,const char *key,const char *encoding) {
     press.name = modeKey;
     [window addGestureRecognizer:press];
 }
++ (void)scan {
+    UIApplication *app = UIApplication.sharedApplication;
+    for (UIScene *scene in app.connectedScenes) {
+        if (![scene isKindOfClass:UIWindowScene.class] || scene.activationState != UISceneActivationStateForegroundActive) continue;
+        UIWindowScene *ws = (UIWindowScene *)scene;
+        for (UIWindow *window in ws.windows) {
+            if (window.isKeyWindow || window.windowLevel == UIWindowLevelNormal) [self attachWindow:window];
+        }
+    }
+    // Older clients may use an application delegate window without scenes.
+    if ([app.delegate respondsToSelector:@selector(window)] && app.delegate.window)
+        [self attachWindow:app.delegate.window];
+}
++ (void)refresh:(NSNotification *)note {
+    if ([note.object isKindOfClass:UIWindow.class]) {
+        UIWindow *candidate = note.object;
+        dispatch_async(dispatch_get_main_queue(),^{
+            if (candidate.isKeyWindow || candidate.windowLevel == UIWindowLevelNormal) [self attachWindow:candidate];
+        });
+    }
+    dispatch_async(dispatch_get_main_queue(),^{ [self scan]; });
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,NSEC_PER_SEC),dispatch_get_main_queue(),^{ [self scan]; });
+}
 @end
 
 __attribute__((constructor)) static void install(void) {
     @autoreleasepool {
         NSBundle *app = NSBundle.mainBundle;
-        if (![app.bundleIdentifier isEqualToString:@"net.whatsapp.WhatsApp"] ||
-            ![[app objectForInfoDictionaryKey:@"CFBundleShortVersionString"] isEqual:@"25.1.80"]) return;
+        if (![app.bundleIdentifier isEqualToString:@"net.whatsapp.WhatsApp"]) return;
+        NSURL *url = [app.bundleURL URLByAppendingPathComponent:@"Info.plist"];
+        NSDictionary *info = [NSDictionary dictionaryWithContentsOfURL:url error:nil];
+        installedVersion = info[@"CFBundleShortVersionString"] ?: [app objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
+        for (NSString *event in @[UIApplicationDidBecomeActiveNotification, UISceneDidActivateNotification,
+                                  UIWindowDidBecomeKeyNotification, UIWindowDidBecomeVisibleNotification]) {
+            [NSNotificationCenter.defaultCenter addObserver:WAMCPanel.class selector:@selector(refresh:) name:event object:nil];
+        }
+        [WAMCPanel refresh:nil];
+        if (![installedVersion isEqualToString:@"25.1.80"]) return;
         NSNumber *saved = [NSUserDefaults.standardUserDefaults objectForKey:modeKey];
         mode = saved ? saved.intValue : 0;
         if (mode < 0 || mode > 2) mode = 0;
@@ -131,6 +207,6 @@ __attribute__((constructor)) static void install(void) {
         INSTALL(originalRetry,retryEvent,"WASignalManager","processRetryReceiptForMessageStanzaID:chatJID:deviceJID:useDeprecatedSessionsOrSenderKeys:withRecipientRegistrationId:atRetryCount:","v56@0:8@16@24@32B40@44C52");
         INSTALL(originalDevices,devices,"WARegularMessagingSendTask","recipientDeviceCount","Q16@0:8");
         INSTALL(originalResult,resultEvent,"WAMessagingService","submitSendEventForSendTask:result:terminal:backfill:retryCount:error:serverErrorCode:","v64@0:8@16q24B32B36Q40@48q56");
-        [NSNotificationCenter.defaultCenter addObserver:WAMCPanel.class selector:@selector(attach:) name:UIWindowDidBecomeKeyNotification object:nil];
+
     }
 }
