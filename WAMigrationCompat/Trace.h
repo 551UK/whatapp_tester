@@ -84,19 +84,28 @@ static NSString *routes(id stanza,id connection) {
             [stanza firstChildWithName:@"device-identity"] ? @"yes":@"no",[stanza attributeByName:@"phash"] ? @"yes":@"no"];
 }
 
+static NSString *queryStatus;
+#import "Delivery.h"
 #import "Route.h"
-static void armTest(BOOL account) {
+static void armTest(BOOL account,id peer) {
     __block NSUInteger test;
     @synchronized(traceLock) {
         test = ++generation;
         trialResult = nil;
+        backfillState = hashState = dropState = nil;
         trial = account;
+        trialPeer = peer;
         deadline = CACurrentMediaTime() + 30;
         token = nil;
         selected = NO;
         ackSummary = receiptSummary = routeSummary = nil;
         watching = YES;
     }
+    if (peer) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 30*NSEC_PER_SEC),dispatch_get_main_queue(),^{
+        @synchronized(traceLock) {
+            if (test == generation) { deadline = 0; trialPeer = nil; }
+        }
+    });
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 90 * NSEC_PER_SEC),dispatch_get_main_queue(),^{
         @synchronized(traceLock) {
             if (test == generation) { watching = NO; token = nil; }
@@ -134,7 +143,7 @@ static void inspectStanza(id stanza, int kind, id connection) {
             id refresh = textAttr(stanza,@"refresh_lid");
             NSString *code = !error ? @"absent" : [error respondsToSelector:@selector(longLongValue)] ? [@( [error longLongValue] ) stringValue] : @"unknown";
             NSString *flag = !refresh ? @"absent" : [refresh respondsToSelector:@selector(boolValue)] ? ([refresh boolValue] ? @"yes" : @"no") : @"unknown";
-            if (!ackSummary) ackSummary = [NSString stringWithFormat:@"ACK error %@, refresh_lid %@",code,flag];
+            if (!ackSummary) ackSummary = [NSString stringWithFormat:@"ACK error %@ • refresh %@ • hash %@",code,flag,textAttr(stanza,@"phash") ? @"yes" : @"no"];
         } else {
             id type = textAttr(stanza,@"type");
             if (!type) type = @"untyped";

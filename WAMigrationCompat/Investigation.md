@@ -27,4 +27,10 @@ The newer release includes primary identity refresh, scoped encryption sessions 
 
 ## Test boundaries
 
-The two options in 0.3.1 are independent. Refresh chat devices asks for the current private peer only. A positive callback can also mean that the app filtered all query candidates. Send with verified LID requires an exact round trip and a consistent local identity. It applies only during a matching insertion. A screenshot of an address change is not a delivery test. Use direct recipient confirmation of the same new text.
+The two individual tests in 0.4.0 are independent. Refresh chat devices asks for the current private peer only. A positive callback can also mean that the app filtered all query candidates. Send with verified LID requires an exact round trip and a consistent local identity. It applies only during a matching insertion. A screenshot of an address change is not a delivery test. Use direct recipient confirmation of the same new text.
+
+## Native sync path in 0.4.0
+
+The legacy resend handler at 0x2c270e0 requests a device query with context 6. In remainingQuerySyncBackoffForMetadataProtocolKey:context: at 0x2c833fc, contexts 6 and 7 return zero for the local delay. The combined experiment requests that built-in query once. It leaves the app's scheduling, network handling and server responses intact. The delay and pending dispatch indicators are app-wide observations for context 6 during that request. A dispatch observation does not prove transmission. The separate LID lookup follows the nil completion call at 0x2c7d400.
+
+The trace also checks for matching message IDs in device backfill decisions, participant hash mismatch reports and send failures. These callbacks preserve native results. Absence of a report does not establish success.

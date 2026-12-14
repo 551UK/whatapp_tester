@@ -1,4 +1,8 @@
-# WAMigrationCompat 0.3.1
+# WAMigrationCompat 0.4.0
+
+## Combined experiment on 25.1.80
+
+In a private chat choose **WA → Refresh + verified route**. This requests a recipient LID if applicable and a device refresh for the peer and available local phone identity. When the blue button shows **OK**, send one new text in that chat within 30 seconds. OK refers only to the device callback. Address lookup runs independently and can still be pending. The alternate route is limited to this peer. Reopen WA for the result. The trace selects the first outgoing stanza, so avoid simultaneous sends.
 
 ## Device refresh on 25.1.80
 

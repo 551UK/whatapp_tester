@@ -3,6 +3,7 @@
 #import <objc/runtime.h>
 #include <stdatomic.h>
 #include <string.h>
+#include <math.h>
 #import "Trace.h"
 
 static NSString *const modeKey = @"com.551uk.wamigrationcompat.mode";
@@ -47,20 +48,24 @@ static char panelKey;
     BOOL ready = supported && originalSend && originalRawAck && (originalReceipt || newReceipt);
     NSString *report = [NSString stringWithFormat:@"WhatsApp %@\n%@\n%@",installedVersion ?: @"unknown", [installedVersion isEqual:@"25.1.80"] ? modeReport() : @"Read only",
         ready ? traceStatus() : (supported ? @"Required send or receipt hook unavailable" : @"Unsupported version")];
-    if (queryStatus) report = [NSString stringWithFormat:@"%@\n%@",queryStatus,report];
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"WAMigrationCompat 0.3.1" message:report preferredStyle:UIAlertControllerStyleAlert];
+    NSString *extra = deliveryReport();
+    if (extra.length) report = [NSString stringWithFormat:@"%@\n%@",report,extra];
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"WAMigrationCompat 0.4.0" message:report preferredStyle:UIAlertControllerStyleAlert];
     if (!queryPending && [installedVersion isEqual:@"25.1.80"]) {
         __weak UIViewController *presenter = vc;
         __weak UIButton *button = objc_getAssociatedObject(window,&panelKey);
+        if (ready && available()) [alert addAction:[UIAlertAction actionWithTitle:@"Refresh + verified route" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+            refreshDevices(presenter,button,YES);
+        }]];
         [alert addAction:[UIAlertAction actionWithTitle:@"Refresh chat devices" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
-            refreshDevices(presenter,button);
+            refreshDevices(presenter,button,NO);
         }]];
     }
     if (ready && !queryPending && available()) [alert addAction:[UIAlertAction actionWithTitle:@"Send with verified LID (30s)" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
-        armTest(YES);
+        queryStatus = nil; armTest(YES,nil);
     }]];
     if (ready && !queryPending) [alert addAction:[UIAlertAction actionWithTitle:@"Test next message (90s)" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
-        armTest(NO);
+        queryStatus = nil; armTest(NO,nil);
     }]];
     [alert addAction:[UIAlertAction actionWithTitle:@"Close" style:UIAlertActionStyleCancel handler:nil]];
     [vc presentViewController:alert animated:YES completion:nil];
@@ -148,11 +153,16 @@ __attribute__((constructor)) static void install(void) {
         if (modern) {
             INSTALL(newReceipt,receipt26,"XMPPConnectionMain","processIncomingReceiptStanza:","v24@0:8@16");
         } else {
+            INSTALL(delayOriginal,delayProbe,"WASyncManager","remainingQuerySyncBackoffForMetadataProtocolKey:context:","d32@0:8@16Q24");
+            INSTALL(pendingOriginal,dispatchProbe,"WASyncManager","sendPendingDevicesQuerySyncRequestWithContext:","v24@0:8Q16");
             INSTALL(mutableChat,sessionAddress,"WAMutableChatSession","chatJID","@16@0:8");
             INSTALL(managedChat,managedAddress,"WAChatSession","chatJID","@16@0:8");
             INSTALL(nativeInsert,insertOutgoing,"WAChatSessionTransaction","insertOutgoingMessageOfType:withCapabilities:ephemeralDisabledOverride:date:caption:includeBotRecipient:includeStatusMentionsJIDs:isCommentMessage:","@68@0:8i16Q20B28@32@40@48@56B64");
             INSTALL(originalReceipt,receipt,"XMPPConnectionMain","processIncomingReceiptStanza:dateReceived:isReceivedByNSE:","v36@0:8@16@24B32");
         }
+        INSTALL(backfillOriginal,backfill,"WAMessagingService","shouldCreateBackfillRequestAfterSendingMessageWithID:serverPhash:","B32@0:8@16@24");
+        INSTALL(mismatchOriginal,mismatch,"WAMessagingService","submitPhashMismatchFieldStatsWithMessageID:revoke:","v28@0:8@16B24");
+        INSTALL(dropOriginal,drop,"WAMessagingService","didFailToSendMessageWithID:dropReason:","v32@0:8@16q24");
         INSTALL(originalSend,sendEvent,"XMPPConnection","sendMessageStanza:completion:","v32@0:8@16@?24");
     }
 }

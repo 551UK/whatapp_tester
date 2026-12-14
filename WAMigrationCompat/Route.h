@@ -16,6 +16,7 @@ typedef id (*InsertFn)(id,SEL,int,unsigned long long,BOOL,id,id,id,id,BOOL);
 static InsertFn nativeInsert;
 static id (*mutableChat)(id,SEL), (*managedChat)(id,SEL);
 static BOOL trial;
+static id trialPeer;
 static NSTimeInterval deadline;
 static NSString *trialResult;
 static NSString *const scopeKey = @"com.551uk.wamigrationcompat.insert";
@@ -64,19 +65,23 @@ static id insertOutgoing(id tx,SEL cmd,int type,unsigned long long caps,BOOL eph
     NSMutableDictionary *dictionary = nil;
     NSArray *scope = nil;
     NSUInteger test = 0;
+    id expected = nil;
     if (watching && !comment && !bot && !mentions && !atomic_load(&inScope)) {
         @synchronized(traceLock) {
-            if (watching && trial && !selected && CACurrentMediaTime() < deadline) test = generation;
+            if (watching && trial && !selected && CACurrentMediaTime() < deadline) { test = generation; expected = trialPeer; }
         }
     }
     if (test) {
         NSString *reason = nil;
-        @try { scope = resolvePair(tx,&reason); }
+        @try {
+            if (!expected || [expected isEqual:[[tx chatSession] chatJID]]) scope = resolvePair(tx,&reason);
+        }
         @catch (NSException *exception) { reason = @"Stock • lookup unavailable"; }
         @synchronized(traceLock) {
             if (test != generation || !watching || selected || CACurrentMediaTime() >= deadline) scope = nil;
             else if (scope || reason) {
                 deadline = 0;
+                trialPeer = nil;
                 trialResult = reason ?: @"Verified pair • insert scoped";
             }
         }
