@@ -6,7 +6,8 @@
 - (id)firstChildWithName:(NSString *)name;
 - (id)childrenWithName:(NSString *)name;
 - (id)attributeByName:(NSString *)name;
-- (id)toRemoteJID;
+- (id)userJIDValue;
+- (id)stringValue_sanitize:(BOOL)sanitize;
 - (id)deviceJIDValue;
 - (id)userJID;
 - (id)userContext;
@@ -15,6 +16,7 @@
 - (id)attributeByName:(NSString *)key sanitize:(BOOL)sanitize;
 @end
 
+static void (*newReceipt)(id,SEL,id);
 static void (*originalRawAck)(id,SEL,id);
 static void (*originalReceipt)(id,SEL,id,id,BOOL);
 static NSObject *traceLock;
@@ -32,35 +34,54 @@ static NSString *addressType(id user) {
     return @"unknown";
 }
 
-// Match the explicit participant targets on this stanza only. A different
-// address domain can refer to the same person, so keep unmatched counts.
+static id textAttr(id obj, NSString *key) {
+    id value = [obj attributeByName:key sanitize:NO];
+    if ([value respondsToSelector:@selector(stringValue_sanitize:)]) return [value stringValue_sanitize:NO];
+    return value;
+}
+
+static NSString *formatOf(id node) {
+    if (![node respondsToSelector:@selector(firstChildWithName:)]) return @"unknown";
+    id enc = [node firstChildWithName:@"enc"];
+    if (!enc) return @"none";
+    id type = textAttr(enc,@"type");
+    return type && [@[@"msg",@"pkmsg",@"skmsg"] containsObject:type] ? type : @"other";
+}
+
+// Read the typed address attribute directly. Account aliases can differ.
+// Always check for an enc element even if the address could not be resolved.
 static NSString *routes(id stanza,id connection) {
     if (![stanza respondsToSelector:@selector(firstChildWithName:)]) return @"Targets unavailable";
     id participants = [stanza firstChildWithName:@"participants"];
     id targets = [participants respondsToSelector:@selector(childrenWithName:)] ? [participants childrenWithName:@"to"] : nil;
-    id dest = [stanza respondsToSelector:@selector(toRemoteJID)] ? [stanza toRemoteJID] : nil;
-    if ([dest respondsToSelector:@selector(userJID)]) dest = [dest userJID];
+    id address = [stanza attributeByName:@"to"];
+    id dest = [address respondsToSelector:@selector(userJIDValue)] ? [address userJIDValue] : nil;
+    if (!dest && [address respondsToSelector:@selector(deviceJIDValue)]) {
+        id device = [address deviceJIDValue];
+        if ([device respondsToSelector:@selector(userJID)]) dest = [device userJID];
+    }
     id context = [connection respondsToSelector:@selector(userContext)] ? [connection userContext] : nil;
     id provider = [context respondsToSelector:@selector(accountProvider)] ? [context accountProvider] : nil;
     BOOL canCheck = [provider respondsToSelector:@selector(isEqualToSelfUserJID:)];
-    int chat = 0, own = 0, other = 0, encrypted = 0, lid = 0, phone = 0;
-    BOOL direct = [stanza firstChildWithName:@"enc"] != nil;
     if (targets && ![targets conformsToProtocol:@protocol(NSFastEnumeration)]) return @"Targets unreadable";
+    int total = 0, encrypted = 0;
+    NSMutableArray *lines = [NSMutableArray array];
     for (id node in targets) {
+        NSString *format = formatOf(node);
+        ++total;
+        if (![format isEqual:@"none"] && ![format isEqual:@"unknown"]) ++encrypted;
+        if (total > 5) continue;
         id attr = [node respondsToSelector:@selector(attributeByName:)] ? [node attributeByName:@"jid"] : nil;
         id device = [attr respondsToSelector:@selector(deviceJIDValue)] ? [attr deviceJIDValue] : nil;
         id user = [device respondsToSelector:@selector(userJID)] ? [device userJID] : nil;
-        NSString *kind = addressType(user);
-        if ([kind isEqual:@"LID"]) ++lid;
-        if ([kind isEqual:@"phone"]) ++phone;
-        if (user && canCheck && [provider isEqualToSelfUserJID:user]) ++own;
-        else if (user && [user isEqual:dest]) {
-            ++chat;
-            if ([node respondsToSelector:@selector(firstChildWithName:)] && [node firstChildWithName:@"enc"]) ++encrypted;
-        } else ++other;
+        NSString *role = @"unmatched";
+        if (user && canCheck && [provider isEqualToSelfUserJID:user]) role = @"own";
+        else if (user && [user isEqual:dest]) role = @"chat";
+        [lines addObject:[NSString stringWithFormat:@"%@ • %@ • %@",role,addressType(user),format]];
     }
-    return [NSString stringWithFormat:@"To %@ • direct enc %@\nChat %d (enc %d), own %@, unmatched %d\nTargets by ID: phone %d, LID %d",
-            addressType(dest),direct ? @"yes":@"no",chat,encrypted,canCheck ? (id)@(own) : @"?",other,phone,lid];
+    return [NSString stringWithFormat:@"To %@ • direct %@\nTargets %d • with enc %d\n%@%@\nIdentity %@ • phash %@",
+            addressType(dest),formatOf(stanza),total,encrypted,[lines componentsJoinedByString:@"\n"],total>5?@"\n…":@"",
+            [stanza firstChildWithName:@"device-identity"] ? @"yes":@"no",[stanza attributeByName:@"phash"] ? @"yes":@"no"];
 }
 
 static void armTest(void) {
@@ -79,11 +100,11 @@ static void armTest(void) {
     });
 }
 
-static void observe(id stanza, int kind, id connection) {
+static void inspectStanza(id stanza, int kind, id connection) {
     if (!watching) return;
     if (kind && [stanza respondsToSelector:@selector(stanza)]) stanza = [stanza stanza];
     if (![stanza respondsToSelector:@selector(attributeByName:sanitize:)]) return;
-    NSString *identifier = [stanza attributeByName:@"id" sanitize:NO];
+    NSString *identifier = textAttr(stanza,@"id");
     if (![identifier isKindOfClass:NSString.class] || !identifier.length || identifier.length > 512) return;
     NSData *data = [identifier dataUsingEncoding:NSUTF8StringEncoding];
     if (!data.length) return;
@@ -103,21 +124,32 @@ static void observe(id stanza, int kind, id connection) {
         }
         if (![digest isEqual:token]) return;
         if (kind == 1) {
-            id cls = [stanza attributeByName:@"class" sanitize:NO];
+            id cls = textAttr(stanza,@"class");
             if (![cls isEqual:@"message"]) return;
-            id error = [stanza attributeByName:@"error" sanitize:NO];
-            id refresh = [stanza attributeByName:@"refresh_lid" sanitize:NO];
+            id error = textAttr(stanza,@"error");
+            id refresh = textAttr(stanza,@"refresh_lid");
             NSString *code = !error ? @"absent" : [error respondsToSelector:@selector(longLongValue)] ? [@( [error longLongValue] ) stringValue] : @"unknown";
             NSString *flag = !refresh ? @"absent" : [refresh respondsToSelector:@selector(boolValue)] ? ([refresh boolValue] ? @"yes" : @"no") : @"unknown";
             if (!ackSummary) ackSummary = [NSString stringWithFormat:@"ACK error %@, refresh_lid %@",code,flag];
         } else {
-            id type = [stanza attributeByName:@"type" sanitize:NO];
+            id type = textAttr(stanza,@"type");
             if (!type) type = @"untyped";
             if (![@[@"untyped",@"delivery",@"retry",@"read",@"sender",@"error",@"inactive",@"played"] containsObject:type]) type = @"other";
             if (!receiptSummary) receiptSummary = type;
             else if (![receiptSummary containsString:type]) receiptSummary = [receiptSummary stringByAppendingFormat:@", %@",type];
         }
     }
+}
+static void observe(id stanza,int kind,id connection) {
+    if (!watching) return;
+    @try { inspectStanza(stanza,kind,connection); }
+    @catch (NSException *exception) {
+        @synchronized(traceLock) { watching = NO; token = nil; selected = YES; routeSummary = @"Inspection failed"; }
+    }
+}
+static void receipt26(id obj,SEL cmd,id stanza) {
+    observe(stanza,2,obj);
+    newReceipt(obj,cmd,stanza);
 }
 static void rawAck(id obj,SEL cmd,id stanza) {
     observe(stanza,1,obj);
@@ -129,7 +161,7 @@ static void receipt(id obj,SEL cmd,id stanza,id date,BOOL nse) {
 }
 static NSString *traceStatus(void) {
     @synchronized(traceLock) {
-        if (!originalRawAck || !originalReceipt) return @"Trace hooks unavailable";
+        if (!originalRawAck || (!originalReceipt && !newReceipt)) return @"Trace hooks unavailable";
         if (!generation) return @"Test idle";
         if (!selected) return watching ? @"Waiting for next message" : @"No message ID captured";
         return [NSString stringWithFormat:@"%@ • %@\nReceipt types: %@\n%@",watching ? @"Tracking" : @"Ended",ackSummary ?: @"No matching ACK observed",receiptSummary ?: @"none observed",routeSummary ?: @""];
