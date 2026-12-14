@@ -1,54 +1,128 @@
-#import <Foundation/Foundation.h>
+#import <UIKit/UIKit.h>
 #import <objc/runtime.h>
+#include <stdatomic.h>
 #include <string.h>
 
-static const char *keys[] = {
-    "lid_one_to_one_migration_outgoing_stanzas",
-    "single_e2ee_session_migration_state_outgoing",
-    "single_e2ee_session_migration_state_incoming",
-    "single_e2ee_session_enabled_for_general_outgoing_lid_stanzas"
-};
+static NSString *const modeKey = @"com.551uk.wamigrationcompat.mode";
+static int mode;
+static atomic_int reads, sends, acks, errors, retries;
+static _Atomic(long long) lastState, lastCode, lastError;
+static long long (*originalState)(id,SEL);
+static void (*originalSend)(id,SEL,id,id);
+static void (*originalAck)(id,SEL,id,id,id,long long);
+static void (*originalRetry)(id,SEL,id,id,id,BOOL,id,unsigned char);
 
-static void recordRead(SEL selector) {
-    static dispatch_once_t once[4];
-    for (int i = 0; i < 4; ++i) {
-        if (strcmp(sel_getName(selector), keys[i]) == 0) {
-            dispatch_once(&once[i], ^{
-                NSLog(@"[WAMigrationCompat] First read %s -> 0", keys[i]);
-            });
-            return;
-        }
+static long long state(id obj,SEL sel) {
+    long long value = originalState(obj,sel);
+    lastState = value;
+    ++reads;
+    return mode ? mode : value;
+}
+static void sendEvent(id obj,SEL sel,id stanza,id completion) {
+    ++sends;
+    originalSend(obj,sel,stanza,completion);
+}
+static void ackEvent(id obj,SEL sel,id mid,id jid,id date,long long code) {
+    lastCode = code;
+    if (code) { lastError = code; ++errors; }
+    ++acks;
+    originalAck(obj,sel,mid,jid,date,code);
+}
+static void retryEvent(id obj,SEL sel,id mid,id chat,id device,BOOL old,id reg,unsigned char count) {
+    ++retries;
+    originalRetry(obj,sel,mid,chat,device,old,reg,count);
+}
+
+static atomic_int deviceReads, results;
+static _Atomic(unsigned long long) lastDevices;
+static _Atomic(long long) lastResult, resultCode;
+static unsigned long long (*originalDevices)(id,SEL);
+static void (*originalResult)(id,SEL,id,long long,BOOL,BOOL,unsigned long long,id,long long);
+static unsigned long long devices(id obj,SEL sel) {
+    unsigned long long n = originalDevices(obj,sel);
+    lastDevices = n;
+    ++deviceReads;
+    return n;
+}
+static void resultEvent(id obj,SEL sel,id task,long long result,BOOL terminal,BOOL backfill,unsigned long long retryCount,id error,long long code) {
+    lastResult = result;
+    resultCode = code;
+    ++results;
+    originalResult(obj,sel,task,result,terminal,backfill,retryCount,error,code);
+}
+
+static Method checked(const char *name,const char *key,const char *encoding) {
+    Class cls = objc_lookUpClass(name);
+    Method method = class_getInstanceMethod(cls,sel_registerName(key));
+    return method && !strcmp(method_getTypeEncoding(method),encoding) ? method : NULL;
+}
+// Publish the saved implementation before installing the replacement.
+#define INSTALL(slot, replacement, cls, key, encoding) do { \
+    Method m = checked(cls,key,encoding); \
+    if (m) { slot = (__typeof__(slot))method_getImplementation(m); \
+             method_setImplementation(m,(IMP)replacement); } \
+} while (0)
+
+@interface WAMCPanel : NSObject
+@end
+@implementation WAMCPanel
++ (NSString *)label:(int)value {
+    return value ? [NSString stringWithFormat:@"Outgoing %d",value] : @"Stock";
+}
++ (void)show:(UIGestureRecognizer *)gesture {
+    if (gesture.state != UIGestureRecognizerStateBegan) return;
+    UIViewController *vc = gesture.view.window.rootViewController;
+    while (vc.presentedViewController) vc = vc.presentedViewController;
+    if (!vc || [vc isKindOfClass:UIAlertController.class]) return;
+    NSString *report = [NSString stringWithFormat:
+        @"Active: %@\nOutgoing reads: %d (last native: %@)\nSend calls: %@\nServer ACK calls: %@\nLast code: %@\nNonzero codes: %d (last: %@)\nRetry calls: %@\n\nLast device count: %@\nLast result / server code: %@ / %@\nApp-wide since launch. Relaunch after mode changes.",
+        originalState ? [self label:mode] : @"Getter missing",atomic_load(&reads),
+        reads ? (id)@(atomic_load(&lastState)) : @"–",
+        originalSend ? (id)@(atomic_load(&sends)) : @"–",
+        originalAck ? (id)@(atomic_load(&acks)) : @"–",
+        acks ? (id)@(atomic_load(&lastCode)) : @"–",atomic_load(&errors),
+        errors ? (id)@(atomic_load(&lastError)) : @"–",
+        originalRetry ? (id)@(atomic_load(&retries)) : @"–",
+        deviceReads ? (id)@(atomic_load(&lastDevices)) : @"–",
+        results ? (id)@(atomic_load(&lastResult)) : @"–",
+        results ? (id)@(atomic_load(&resultCode)) : @"–"];
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"WAMigrationCompat 0.1.1" message:report preferredStyle:UIAlertControllerStyleAlert];
+    for (int i=0;i<3;i++) {
+        [alert addAction:[UIAlertAction actionWithTitle:[self label:i] style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+            [NSUserDefaults.standardUserDefaults setInteger:i forKey:modeKey];
+        }]];
     }
+    [alert addAction:[UIAlertAction actionWithTitle:@"Close" style:UIAlertActionStyleCancel handler:nil]];
+    [vc presentViewController:alert animated:YES completion:nil];
 }
-
-static long long zeroState(id object, SEL selector) {
-    recordRead(selector);
-    return 0;
++ (void)attach:(NSNotification *)note {
+    UIWindow *window = note.object;
+    if (![window isKindOfClass:UIWindow.class] || window.windowLevel != UIWindowLevelNormal) return;
+    for (UIGestureRecognizer *g in window.gestureRecognizers)
+        if ([g.name isEqualToString:modeKey]) return;
+    UILongPressGestureRecognizer *press = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(show:)];
+    press.minimumPressDuration = 1;
+    press.numberOfTouchesRequired = 2;
+    press.cancelsTouchesInView = NO;
+    press.name = modeKey;
+    [window addGestureRecognizer:press];
 }
+@end
 
-static BOOL disabledFlag(id object, SEL selector) {
-    recordRead(selector);
-    return NO;
-}
-
-__attribute__((constructor)) static void installMigrationOverrides(void) {
+__attribute__((constructor)) static void install(void) {
     @autoreleasepool {
         NSBundle *app = NSBundle.mainBundle;
         if (![app.bundleIdentifier isEqualToString:@"net.whatsapp.WhatsApp"] ||
             ![[app objectForInfoDictionaryKey:@"CFBundleShortVersionString"] isEqual:@"25.1.80"]) return;
-        Class cls = objc_lookUpClass("WAABProperties");
-        Method methods[4];
-        // Validate the entire set before changing any implementation.
-        for (int i = 0; i < 4; ++i) {
-            methods[i] = class_getInstanceMethod(cls, sel_registerName(keys[i]));
-            if (!methods[i] || strcmp(method_getTypeEncoding(methods[i]),
-                                      i == 3 ? "B16@0:8" : "q16@0:8") != 0) {
-                NSLog(@"[WAMigrationCompat] Inactive, unexpected or missing %s", keys[i]);
-                return;
-            }
-        }
-        for (int i = 0; i < 4; ++i)
-            method_setImplementation(methods[i], i == 3 ? (IMP)disabledFlag : (IMP)zeroState);
-        NSLog(@"[WAMigrationCompat] Installed four overrides on 25.1.80");
+        NSNumber *saved = [NSUserDefaults.standardUserDefaults objectForKey:modeKey];
+        mode = saved ? saved.intValue : 2;
+        if (mode < 0 || mode > 2) mode = 0;
+        INSTALL(originalState,state,"WAABProperties","single_e2ee_session_migration_state_outgoing","q16@0:8");
+        INSTALL(originalSend,sendEvent,"XMPPConnection","sendMessageStanza:completion:","v32@0:8@16@?24");
+        INSTALL(originalAck,ackEvent,"WAMessagingService","didReceiveServerAckForMessageID:deviceJID:onDate:serverErrorCode:","v48@0:8@16@24@32q40");
+        INSTALL(originalRetry,retryEvent,"WASignalManager","processRetryReceiptForMessageStanzaID:chatJID:deviceJID:useDeprecatedSessionsOrSenderKeys:withRecipientRegistrationId:atRetryCount:","v56@0:8@16@24@32B40@44C52");
+        INSTALL(originalDevices,devices,"WARegularMessagingSendTask","recipientDeviceCount","Q16@0:8");
+        INSTALL(originalResult,resultEvent,"WAMessagingService","submitSendEventForSendTask:result:terminal:backfill:retryCount:error:serverErrorCode:","v64@0:8@16q24B32B36Q40@48q56");
+        [NSNotificationCenter.defaultCenter addObserver:WAMCPanel.class selector:@selector(attach:) name:UIWindowDidBecomeKeyNotification object:nil];
     }
 }

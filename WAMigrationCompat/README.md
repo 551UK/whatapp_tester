@@ -1,7 +1,11 @@
-# WAMigrationCompat 0.1.0
+# WAMigrationCompat 0.1.1
 
-Rootless iOS 15+, standard WhatsApp 25.1.80 only. Experimental. Requires active tweak injection. Keep any required expiry workaround unchanged. Disable other migration overrides (including WAMessageCompat) and WAPropsFreeze for a clean comparison.
+Experimental rootless build for standard WhatsApp 25.1.80 on iOS 15+. Replaces 0.1.0. Leave expiry support unchanged and disable conflicting messaging tweaks.
 
-Three integer getters and one Boolean getter return zero throughout the main process, including the incoming migration state. This could affect receiving too. No persistent flag edits or receipt changes. Remove the package and fully relaunch to restore stock getters.
+The default is Outgoing 2. Only the outgoing migration state is overridden. Stock passes through the original value. Outgoing 1 selects the other explicit branch. Other properties including incoming migration follow WhatsApp. The selected mode persists in app preferences.
 
-Fully quit and reopen WhatsApp. Filter device console for WAMigrationCompat to check installation and first reads. Send a fresh text to an online contact and have them confirm the text arrived. Test their reply too. Repeat after four hours without re-registering. A first read confirms interception only. Record failures with elapsed time, no message contents or identifiers.
+Hold two fingers still for one second in Chats to see the panel. Compare before and after sending one fresh text to an online contact. Confirm receipt directly. Counters include background activity and count method calls, not unique messages. No message contents or identifiers are saved. A server ACK does not prove delivery.
+
+Fully quit and reopen after selecting a mode. Verify Active in the panel. If delivery works, repeat after four hours. If receiving or sending gets worse, select Stock and relaunch or uninstall and relaunch.
+
+The last device count and send result are raw values from separate callbacks. A dash means no observation. Numeric results are not interpreted as success or failure.
