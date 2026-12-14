@@ -1,0 +1,96 @@
+// Only the UI send transaction on the current thread can see the alias.
+// Never edit an already encrypted stanza, contact record or security session.
+@interface NSObject (WAMCTransaction)
+- (id)chatSession;
+- (id)managedChatSession;
+- (id)chatJID;
+- (id)accountService;
+- (id)fetchLIDForUserJID:(id)user;
+- (id)fetchPhoneNumberForUserJID:(id)user;
+- (id)lidUserJID;
+- (id)lidDeviceJID;
+- (BOOL)isIndividualChat;
+- (BOOL)isMessageYourself;
+@end
+typedef id (*InsertFn)(id,SEL,int,unsigned long long,BOOL,id,id,id,id,BOOL);
+static InsertFn nativeInsert;
+static id (*mutableChat)(id,SEL), (*managedChat)(id,SEL);
+static BOOL trial;
+static NSTimeInterval deadline;
+static NSString *trialResult;
+static NSString *const scopeKey = @"com.551uk.wamigrationcompat.insert";
+static BOOL available(void) { return nativeInsert && mutableChat && managedChat; }
+static NSString *modeReport(void) {
+    @synchronized(traceLock) {
+        if (!available()) return @"Insert hooks unavailable";
+        if (!trial) return @"Default routing";
+        if (trialResult) return trialResult;
+        return CACurrentMediaTime() < deadline ? @"Waiting for private send" : @"No matching insert";
+    }
+}
+static atomic_bool inScope;
+static id projected(id obj,id native) {
+    if (!atomic_load(&inScope)) return native;
+    NSArray *scope = NSThread.currentThread.threadDictionary[scopeKey];
+    if (!scope || (obj != scope[0] && obj != scope[1]) || ![native isEqual:scope[2]]) return native;
+    return scope[3];
+}
+static id sessionAddress(id obj,SEL cmd) { return projected(obj,mutableChat(obj,cmd)); }
+static id managedAddress(id obj,SEL cmd) { return projected(obj,managedChat(obj,cmd)); }
+
+static NSArray *resolvePair(id tx,NSString **reason) {
+    id session = [tx chatSession];
+    if (![session respondsToSelector:@selector(isIndividualChat)] || ![session isIndividualChat] ||
+        ![session respondsToSelector:@selector(isMessageYourself)] || [session isMessageYourself]) return nil;
+    id phone = [session chatJID];
+    if (![addressType(phone) isEqual:@"phone"]) return nil;
+    id managed = [session managedChatSession];
+    if (!managed || ![[managed chatJID] isEqual:phone]) return nil;
+    id ctx = [session userContext], provider = [ctx accountProvider];
+    if (![addressType([provider lidUserJID]) isEqual:@"LID"] ||
+        ![[[provider lidDeviceJID] userJID] isEqual:[provider lidUserJID]]) {
+        *reason = @"Stock • no matching own LID"; return nil;
+    }
+    id service = [ctx accountService];
+    id lid = [service fetchLIDForUserJID:phone];
+    if (![addressType(lid) isEqual:@"LID"]) { *reason = @"Stock • no recipient LID"; return nil; }
+    if ([provider isEqualToSelfUserJID:lid] || ![[service fetchPhoneNumberForUserJID:lid] isEqual:phone]) {
+        *reason = @"Stock • mapping unconfirmed"; return nil;
+    }
+    return @[session,managed,phone,lid];
+}
+
+static id insertOutgoing(id tx,SEL cmd,int type,unsigned long long caps,BOOL ephemeral,id date,id caption,id bot,id mentions,BOOL comment) {
+    NSMutableDictionary *dictionary = nil;
+    NSArray *scope = nil;
+    NSUInteger test = 0;
+    if (watching && !comment && !bot && !mentions && !atomic_load(&inScope)) {
+        @synchronized(traceLock) {
+            if (watching && trial && !selected && CACurrentMediaTime() < deadline) test = generation;
+        }
+    }
+    if (test) {
+        NSString *reason = nil;
+        @try { scope = resolvePair(tx,&reason); }
+        @catch (NSException *exception) { reason = @"Stock • lookup unavailable"; }
+        @synchronized(traceLock) {
+            if (test != generation || !watching || selected || CACurrentMediaTime() >= deadline) scope = nil;
+            else if (scope || reason) {
+                deadline = 0;
+                trialResult = reason ?: @"Verified pair • insert scoped";
+            }
+        }
+    }
+    if (scope) {
+        dictionary = NSThread.currentThread.threadDictionary;
+        dictionary[scopeKey] = scope;
+        atomic_store(&inScope,YES);
+    }
+    @try { return nativeInsert(tx,cmd,type,caps,ephemeral,date,caption,bot,mentions,comment); }
+    @finally {
+        if (scope) {
+            atomic_store(&inScope,NO);
+            [dictionary removeObjectForKey:scopeKey];
+        }
+    }
+}

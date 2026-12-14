@@ -1,11 +1,7 @@
-# WAMigrationCompat 0.2.1
+# WAMigrationCompat 0.3.0
 
-Rootless iOS 15+. WhatsApp 25.1.80 uses stock behaviour until you tap **Test account route (30s)**. Version 26.46.74 remains read only.
+Experimental rootless build. Default sending is unchanged. WhatsApp 26.46.74 is read only. On 25.1.80 open an existing private chat and use **WA → Send with verified LID (30s)** before sending one short, non-sensitive text. Only the first eligible outgoing insertion within the window can use the alternate address. Avoid concurrent sends. Closing the app cancels the test.
 
-In an ordinary private chat tap WA, select Test account route and send one harmless text immediately. Keep WhatsApp open and check the panel after 20 seconds. Confirm delivery with the recipient. Use Test next message for a stock comparison.
+The build checks the local account's LID device and verifies a recipient phone → LID → phone round trip through WhatsApp. An unavailable or inconsistent mapping leaves the send on the default path. The alternate address is scoped to the same chat and thread during message creation. WhatsApp still constructs, stores and encrypts the message. A test message can remain in history under the alternate address. The tweak makes no direct edits to saved contacts, session keys or encrypted messages.
 
-During the account test the one-to-one outgoing address property temporarily returns mode 2 for known values. This can affect concurrent sends in the app. The override ends at the first observed send or after 30 seconds, whichever comes first. Selecting the ordinary test cancels the override. Quit and reopen to reset. No persistent setting is written.
-
-Native mode 2 can still resolve to a phone address. Reads count property calls during the window, including unrelated ones. Check To and the chat and own rows for the actual addresses. A matching ACK and a missing receipt can occur even on a delivered message.
-
-The trace matches the first captured message by a temporary in-memory digest for 90 seconds. No plaintext, keys or raw addresses are logged. Crop screenshots to the panel.
+Reopen WA to inspect the actual send. "Insert scoped" only confirms the input selection. Check the destination and target rows, then confirm delivery with the other person. The 90-second trace may miss receipts even on delivered messages. Test next message uses stock routing. No message content or addresses are logged.

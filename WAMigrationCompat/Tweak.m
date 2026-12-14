@@ -46,8 +46,8 @@ static char panelKey;
     BOOL ready = supported && originalSend && originalRawAck && (originalReceipt || newReceipt);
     NSString *report = [NSString stringWithFormat:@"WhatsApp %@\n%@\n%@",installedVersion ?: @"unknown", [installedVersion isEqual:@"25.1.80"] ? modeReport() : @"Read only",
         ready ? traceStatus() : (supported ? @"Required send or receipt hook unavailable" : @"Unsupported version")];
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"WAMigrationCompat 0.2.1" message:report preferredStyle:UIAlertControllerStyleAlert];
-    if (ready && nativeAddressMode) [alert addAction:[UIAlertAction actionWithTitle:@"Test account route (30s)" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"WAMigrationCompat 0.3.0" message:report preferredStyle:UIAlertControllerStyleAlert];
+    if (ready && available()) [alert addAction:[UIAlertAction actionWithTitle:@"Send with verified LID (30s)" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
         armTest(YES);
     }]];
     if (ready) [alert addAction:[UIAlertAction actionWithTitle:@"Test next message (90s)" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
@@ -139,7 +139,9 @@ __attribute__((constructor)) static void install(void) {
         if (modern) {
             INSTALL(newReceipt,receipt26,"XMPPConnectionMain","processIncomingReceiptStanza:","v24@0:8@16");
         } else {
-            INSTALL(nativeAddressMode,addressMode,"WAABProperties","lid_one_to_one_migration_outgoing_stanzas","q16@0:8");
+            INSTALL(mutableChat,sessionAddress,"WAMutableChatSession","chatJID","@16@0:8");
+            INSTALL(managedChat,managedAddress,"WAChatSession","chatJID","@16@0:8");
+            INSTALL(nativeInsert,insertOutgoing,"WAChatSessionTransaction","insertOutgoingMessageOfType:withCapabilities:ephemeralDisabledOverride:date:caption:includeBotRecipient:includeStatusMentionsJIDs:isCommentMessage:","@68@0:8i16Q20B28@32@40@48@56B64");
             INSTALL(originalReceipt,receipt,"XMPPConnectionMain","processIncomingReceiptStanza:dateReceived:isReceivedByNSE:","v36@0:8@16@24B32");
         }
         INSTALL(originalSend,sendEvent,"XMPPConnection","sendMessageStanza:completion:","v32@0:8@16@?24");
