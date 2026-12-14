@@ -222,6 +222,7 @@ static CFReadStreamRef _new_CFReadStreamCreateWithFile(CFAllocatorRef alloc, CFU
 // 3. UI Deprecation Warning Modal / Alert & Banner Suppression
 // -------------------------------------------------------------
 // didMoveToWindow runs for every view in the app: decide "banner-like class?" once per class.
+static BOOL gLegacyConnectivityIsolation = NO;
 static CFMutableDictionaryRef gWAIBannerClassCache = NULL;
 static os_unfair_lock gWAIBannerClassLock = OS_UNFAIR_LOCK_INIT;
 
@@ -290,6 +291,7 @@ static void waosversion_tester_scanAndHideOSUpdateBanner(UIView *v, int depth) {
     }
 }
 
+%group LocalBannerView
 %hook UIView
 
 - (void)didMoveToWindow {
@@ -301,6 +303,8 @@ static void waosversion_tester_scanAndHideOSUpdateBanner(UIView *v, int depth) {
         }
     }
 }
+
+%end
 
 %end
 
@@ -377,6 +381,7 @@ static void waosversion_tester_scanAndHideOSUpdateBanner(UIView *v, int depth) {
 @interface WDSBanner : UIView
 @end
 
+%group LocalBannerLayout
 %hook WDSBanner
 
 - (void)layoutSubviews {
@@ -401,6 +406,10 @@ static void waosversion_tester_scanAndHideOSUpdateBanner(UIView *v, int depth) {
 }
 
 - (void)presentViewController:(UIViewController *)viewControllerToPresent animated:(BOOL)flag completion:(void (^)(void))completion {
+    if (gLegacyConnectivityIsolation) {
+        %orig(viewControllerToPresent, flag, completion);
+        return;
+    }
     if (viewControllerToPresent) {
         NSString *className = NSStringFromClass([viewControllerToPresent class]);
         if ([className containsString:@"WAExpired"] ||
@@ -425,6 +434,8 @@ static void waosversion_tester_scanAndHideOSUpdateBanner(UIView *v, int depth) {
     }
     %orig(viewControllerToPresent, flag, completion);
 }
+
+%end
 
 %end
 
@@ -596,7 +607,19 @@ static void waosversion_tester_writeStartupStatus(NSString *status) {
             return;
         }
         NSLog(@"[WAOSVersion_tester] Initializing v%s lightweight dual-layer bypass...", WAOSVERSION_TESTER_VERSION);
-        waosversion_tester_writeStartupStatus(@"WAOSVersion_tester 0.1.1: constructor entered");
+        waosversion_tester_writeStartupStatus(@"WAOSVersion_tester 0.1.2: constructor entered");
+        // iOS 14 connectivity isolation: do not change OS reporting, account,
+        // registration, integrity, expiry, or native/system functions.
+        // Only the local banner-view observation/display hooks are installed.
+        NSOperatingSystemVersion actualOS = NSProcessInfo.processInfo.operatingSystemVersion;
+        gLegacyConnectivityIsolation = (actualOS.majorVersion == 14);
+        if (gLegacyConnectivityIsolation) {
+            %init(LocalBannerView);
+            %init(LocalBannerLayout);
+            waosversion_tester_writeStartupStatus(@"WAOSVersion_tester 0.1.2: iOS 14 local banner isolation complete; network and system hooks not installed");
+            NSLog(@"[WAOSVersion_tester] iOS 14 local banner isolation complete");
+            return;
+        }
         waosversion_tester_initSpoofConfig();
         waosversion_tester_prepareSystemVersionSnapshot();
 
@@ -606,6 +629,8 @@ static void waosversion_tester_writeStartupStatus(NSString *status) {
             NSLog(@"[WAOSVersion_tester] SharedModules could not be loaded: %s", dlerror());
         }
 
+        %init(LocalBannerView);
+        %init(LocalBannerLayout);
         %init;
         waosversion_tester_installClientPayloadHooks();
         waosversion_tester_installLegacyCallCameraFix();
@@ -715,7 +740,7 @@ static void waosversion_tester_writeStartupStatus(NSString *status) {
         safelyHookSymbolOnce("WAPresentJailbrokenDeviceNotSupportedAlertViewIfNeededWithCompletion", (void *)&_new_PresentJailbrokenNotSupported, (void **)&_orig_WAPresentJailbrokenDeviceNotSupportedAlertViewIfNeededWithCompletion, rootfulHook);
 #endif
 
-        waosversion_tester_writeStartupStatus([NSString stringWithFormat:@"WAOSVersion_tester 0.1.1: initialization completed\nNative function hook API: %@\nWADeprecationBanner: %@\nWABannersManager: %@\nWDSBanner: %@\nWAQuickPromotionsManager: %@", dlsym(RTLD_DEFAULT, "MSHookFunction") ? @"available" : @"unavailable", NSClassFromString(@"WADeprecationBanner") ? @"present" : @"absent", NSClassFromString(@"WABannersManager") ? @"present" : @"absent", NSClassFromString(@"WDSBanner") ? @"present" : @"absent", NSClassFromString(@"WAQuickPromotionsManager") ? @"present" : @"absent"]);
+        waosversion_tester_writeStartupStatus([NSString stringWithFormat:@"WAOSVersion_tester 0.1.2: initialization completed\nNative function hook API: %@\nWADeprecationBanner: %@\nWABannersManager: %@\nWDSBanner: %@\nWAQuickPromotionsManager: %@", dlsym(RTLD_DEFAULT, "MSHookFunction") ? @"available" : @"unavailable", NSClassFromString(@"WADeprecationBanner") ? @"present" : @"absent", NSClassFromString(@"WABannersManager") ? @"present" : @"absent", NSClassFromString(@"WDSBanner") ? @"present" : @"absent", NSClassFromString(@"WAQuickPromotionsManager") ? @"present" : @"absent"]);
         NSLog(@"[WAOSVersion_tester] Active spoof: network=%@ (%@), runtime=%@ (%@)", gNetworkOSVersion, gNetworkOSBuild, gRealVersionStr, gDeviceMachine);
     }
 }

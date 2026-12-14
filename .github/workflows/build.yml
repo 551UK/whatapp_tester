@@ -122,7 +122,7 @@ jobs:
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" "$package" --clobber
           else
-            gh release create "$tag" "$package" --target "$GITHUB_SHA" --title "WAOSVersion_tester $version (Rootful)" --notes "Rootful arm64-only test build with runtime Objective-C hooks, optional dynamically resolved native hook API, Hindi banner matching and a local startup marker. No settings. iOS 14.0 deployment target; on-device compatibility not yet verified."
+            gh release create "$tag" "$package" --target "$GITHUB_SHA" --title "WAOSVersion_tester $version (Rootful)" --notes "Rootful arm64-only iOS 14 connectivity isolation build. Only local banner-view hooks are installed on iOS 14; network, system, registration and integrity changes are disabled. No settings. On-device connectivity not yet verified."
           fi
           gh release edit "$tag" --draft=false --prerelease=false --latest
           gh api "repos/$GH_REPO/releases/tags/$tag" | jq -e --arg asset "$(basename "$package")" '.draft == false and any(.assets[]; .name == $asset and .size > 0 and .state == "uploaded")'

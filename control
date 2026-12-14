@@ -1,6 +1,6 @@
 Package: com.551uk.waosversion-tester
 Name: WAOSVersion_tester
-Version: 0.1.1
+Version: 0.1.2
 Architecture: iphoneos-arm
 Description: Rootful WhatsApp compatibility tester, automatically enabled with no settings.
 Maintainer: 551UK
