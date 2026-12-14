@@ -1,8 +1,8 @@
-# WAMigrationCompat 0.7.0
+# WAMigrationCompat 0.8.0
 
-## One recovery test on WhatsApp 25.1.80
+## Native key-bundle recovery on WhatsApp 25.1.80
 
-Open a private chat and choose **WA → Prepare devices + sessions**. After OK, send one new text normally. OK means the device query succeeded and tracing is armed. Check the panel for skipped steps. This uses stock addressing and IDs. It asks the app to merge any pending notification-extension device changes and refresh both device lists. It checks local login and device consistency, then asks WhatsApp to prepare missing sessions for known peer and linked devices. A short settling interval cannot guarantee network completion. No sessions are deleted and existing messages are never resent.
+Open a private chat and choose **WA → Refresh devices + key bundles**. Wait for the blue button to show OK, then send one new text normally. Check whether it actually reaches the other person. Unlike 0.7.0, this requests fresh prekey bundles for the exact peer and the sender's linked devices even if local sessions already exist. It first merges pending device changes if present and refreshes the device list. The normal WhatsApp bundle fetcher processes responses and identity checks; the tweak does not delete local sessions, force acceptance of changed identities, fabricate receipts, bypass backoff or automatically resend messages. Normal WhatsApp recovery may update key state or handle invalid devices according to its own rules. OK now means the bundle fetch callback returned without reported errors, not that delivery is fixed. If the callback times out, the native request may still be pending. The newer phone remains read only.
 
 For simultaneous observation, arm **Watch linked copies (90s)** on 26.46.74 first. A matching code means the copy reached an observed incoming handler. A missing code is inconclusive. The newer phone remains read only.
 

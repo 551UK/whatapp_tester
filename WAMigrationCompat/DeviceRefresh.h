@@ -110,12 +110,12 @@ static void refreshDevices(UIViewController *vc,UIButton *button,BOOL combined,B
             dispatch_async(dispatch_get_main_queue(),^{
                 if (epoch != queryEpoch || !queryPending) return;
                 if (ok && recover) {
-                    NSString *detail = prepareSessions(signal,provider,peer,own);
-                    repairStatus = [NSString stringWithFormat:@"%@\n%@",repairStatus,detail];
-                    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,2*NSEC_PER_SEC),dispatch_get_main_queue(),^{
+                    queryStatus = @"Native bundle fetch pending";
+                    prepareSessions(signal,provider,peer,own,^(NSString *detail,BOOL recovered){
                         if (epoch != queryEpoch || !queryPending) return;
-                        armTest(NO,nil);
-                        finish(@"Device query OK • stock route",@"OK");
+                        repairStatus = [NSString stringWithFormat:@"%@\n%@",repairStatus,detail];
+                        if (recovered) armTest(NO,nil);
+                        finish(recovered ? @"Bundle fetch complete • stock route" : @"Bundle fetch failed or unavailable",recovered ? @"OK" : @"!");
                     });
                     return;
                 }
@@ -125,8 +125,8 @@ static void refreshDevices(UIViewController *vc,UIButton *button,BOOL combined,B
         }];
     } @catch (NSException *exception) { finish(@"Device query unavailable",@"!"); }
     };
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,30*NSEC_PER_SEC),dispatch_get_main_queue(),^{
-        finish(@"No callback in 30s",@"?");
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(recover ? 90 : 30)*NSEC_PER_SEC),dispatch_get_main_queue(),^{
+        finish(recover ? @"Recovery callback timeout" : @"No callback in 30s",@"?");
     });
     if (recover) {
         repairStatus = @"Pending device updates • none";

@@ -53,11 +53,11 @@ static char panelKey;
     NSString *extra = deliveryReport();
     if (extra.length) report = [NSString stringWithFormat:@"%@\n%@",report,extra];
     if (supported) report = [report stringByAppendingString:linkedReport()];
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"WAMigrationCompat 0.7.0" message:report preferredStyle:UIAlertControllerStyleAlert];
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"WAMigrationCompat 0.8.0" message:report preferredStyle:UIAlertControllerStyleAlert];
     if (!queryPending && [installedVersion isEqual:@"25.1.80"]) {
         __weak UIViewController *presenter = vc;
         __weak UIButton *button = objc_getAssociatedObject(window,&panelKey);
-        if (ready) [alert addAction:[UIAlertAction actionWithTitle:@"Prepare devices + sessions" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+        if (ready) [alert addAction:[UIAlertAction actionWithTitle:@"Refresh devices + key bundles" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
             refreshDevices(presenter,button,NO,YES);
         }]];
         if (ready && available()) [alert addAction:[UIAlertAction actionWithTitle:@"Refresh + LID message ID" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
@@ -176,7 +176,6 @@ __attribute__((constructor)) static void install(void) {
                 generateOriginal = (__typeof__(generateOriginal))method_getImplementation(generator);
                 method_setImplementation(generator,(IMP)generateForInsert);
             }
-            INSTALL(checkOriginal,checkSessions,"WASignalKeyStore","deviceJIDsWithoutSessionsFromSet:useDeprecatedSessions:","@28@0:8@16B24");
             INSTALL(delayOriginal,delayProbe,"WASyncManager","remainingQuerySyncBackoffForMetadataProtocolKey:context:","d32@0:8@16Q24");
             INSTALL(pendingOriginal,dispatchProbe,"WASyncManager","sendPendingDevicesQuerySyncRequestWithContext:","v24@0:8Q16");
             INSTALL(mutableChat,sessionAddress,"WAMutableChatSession","chatJID","@16@0:8");
