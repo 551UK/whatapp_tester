@@ -1,0 +1,9 @@
+Package: com.551uk.waosversion-tester
+Name: WAOSVersion_tester
+Version: 0.1.0
+Architecture: iphoneos-arm
+Description: Rootful WhatsApp compatibility tester, automatically enabled with no settings.
+Maintainer: 551UK
+Author: TurkBro (original code); 551UK (rootful port)
+Section: Tweaks
+Depends: mobilesubstrate, firmware (>= 14.0)
