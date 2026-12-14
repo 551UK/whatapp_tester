@@ -2,6 +2,7 @@ name: Build and release rootful tester
 on:
   push:
     branches: [main]
+    paths-ignore: ["WAMigrationCompat/**", ".github/workflows/migration.yml", ".github/workflows/build.yml"]
   workflow_dispatch:
 permissions:
   contents: write

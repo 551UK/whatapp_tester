@@ -1,0 +1,59 @@
+name: Rootless migration test
+on:
+  push:
+    branches: [main]
+    paths: ["WAMigrationCompat/**", ".github/workflows/migration.yml"]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: migration-release
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Theos and packaging tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential fakeroot rsync curl perl zip git libxml2 libtinfo6 xz-utils
+          curl -fL --retry 3 https://github.com/ProcursusTeam/ldid/releases/download/v2.1.5-procursus8/ldid_linux_x86_64 -o "$RUNNER_TEMP/ldid"
+          sudo install -m 0755 "$RUNNER_TEMP/ldid" /usr/local/bin/ldid
+          test -x /usr/local/bin/ldid
+          git clone --recursive https://github.com/theos/theos.git "$HOME/theos"
+          mkdir -p "$HOME/theos/toolchain"
+          curl -fL --retry 3 https://github.com/L1ghtmann/llvm-project/releases/download/test-210562a/iOSToolchain-x86_64.tar.xz | tar -xJf - -C "$HOME/theos/toolchain"
+          test -x "$HOME/theos/toolchain/linux/iphone/bin/clang"
+          "$HOME/theos/toolchain/linux/iphone/bin/clang" --version
+          git clone --depth 1 --filter=blob:none --sparse https://github.com/theos/sdks.git "$RUNNER_TEMP/ios-sdks"
+          git -C "$RUNNER_TEMP/ios-sdks" sparse-checkout set iPhoneOS16.5.sdk
+          cp -R "$RUNNER_TEMP/ios-sdks/iPhoneOS16.5.sdk" "$HOME/theos/sdks/"
+          echo "THEOS=$HOME/theos" >> "$GITHUB_ENV"
+      - name: Build and verify rootless package
+        working-directory: WAMigrationCompat
+        run: |
+          set -euo pipefail
+          make package FINALPACKAGE=1
+          deb=$(echo packages/*.deb)
+          test "$(dpkg-deb -f "$deb" Architecture)" = iphoneos-arm64
+          test "$(dpkg-deb -f "$deb" Package)" = com.551uk.wamigrationcompat
+          dpkg-deb -x "$deb" "$RUNNER_TEMP/check"
+          base="$RUNNER_TEMP/check/var/jb/Library/MobileSubstrate/DynamicLibraries/WAMigrationCompat"
+          test -s "$base.plist"
+          file "$base.dylib" | grep arm64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WAMigrationCompat-rootless
+          path: WAMigrationCompat/packages/*.deb
+      - name: Publish experimental build
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          deb=$(echo WAMigrationCompat/packages/*.deb)
+          tag="migration-v$(dpkg-deb -f "$deb" Version)"
+          gh release create "$tag" "$deb" --target "$GITHUB_SHA" --prerelease --title "WAMigrationCompat $tag (rootless)" --notes-file WAMigrationCompat/README.md
+          gh release view "$tag" --json assets --jq '.assets[].name' | grep -Fx "$(basename "$deb")"
