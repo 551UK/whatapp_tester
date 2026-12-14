@@ -1,6 +1,6 @@
 Package: com.551uk.wamigrationcompat
 Name: WAMigrationCompat
-Version: 0.1.3
+Version: 0.1.4
 Architecture: iphoneos-arm64
 Description: Experimental migration settings for WhatsApp 25.1.80. Rootless.
 Maintainer: 551UK

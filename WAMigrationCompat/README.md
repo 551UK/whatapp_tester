@@ -1,6 +1,6 @@
-# WAMigrationCompat 0.1.3
+# WAMigrationCompat 0.1.4
 
-Experimental rootless build for standard WhatsApp 25.1.80 on iOS 15+. Replaces 0.1.2. Leave expiry support unchanged and disable conflicting messaging tweaks.
+Experimental rootless build for standard WhatsApp 25.1.80 on iOS 15+. Replaces 0.1.3. Leave expiry support unchanged and disable conflicting messaging tweaks.
 
 New installs default to Stock. Previously selected modes persist. Only the outgoing migration state is overridden. Stock passes through the original value. Outgoing 1 selects the other explicit branch. Other properties including incoming migration follow WhatsApp. The selected mode persists in app preferences.
 
@@ -17,3 +17,7 @@ Select Stock and relaunch before comparing clients. In an ordinary one-to-one ch
 A missing error attribute is different from a missing ACK. Neither an ACK nor an untyped receipt proves the intended person received the text. Background sends may win the first slot. Batched receipts, alternate paths or a suspended app can leave observations incomplete. No automatic retries or changes to receipt handling.
 
 Drag the button to move it. The two-finger hold remains available. A version mismatch opens an explanation and leaves messaging unchanged. If the button is missing, check that injection is enabled for WhatsApp and WAMigrationCompat, then fully close and reopen WhatsApp.
+
+## Participant counts in 0.1.4
+
+For a private chat, Chat counts explicit targets matching the destination user address. Its enc count checks for an encrypted child element only. Own counts local account matches and ? means the check was unavailable. Unmatched includes alternate forms of the same address and unreadable entries. Direct enc indicates a separate top-level encrypted element. No target identifiers or message bodies are recorded. These counts do not establish delivery or decryption.

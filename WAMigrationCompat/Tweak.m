@@ -21,7 +21,7 @@ static long long state(id obj,SEL sel) {
     return mode ? mode : value;
 }
 static void sendEvent(id obj,SEL sel,id stanza,id completion) {
-    observe(stanza,0);
+    observe(stanza,0,obj);
     ++sends;
     originalSend(obj,sel,stanza,completion);
 }
@@ -106,7 +106,7 @@ static char panelKey;
         [vc presentViewController:info animated:YES completion:nil];
         return;
     }
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"WAMigrationCompat 0.1.3" message:report preferredStyle:UIAlertControllerStyleAlert];
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"WAMigrationCompat 0.1.4" message:report preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:@"Test next message (90s)" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
         armTest();
     }]];
