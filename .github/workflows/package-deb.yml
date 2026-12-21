@@ -9,7 +9,6 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 15
     env:
-      THEOS: ${{ runner.temp }}/theos
       HOMEBREW_NO_AUTO_UPDATE: "1"
     steps:
       - uses: actions/checkout@v4
@@ -18,6 +17,7 @@ jobs:
           persist-credentials: false
       - name: Install tools
         run: |
+          echo "THEOS=$RUNNER_TEMP/theos" >> "$GITHUB_ENV"
           brew install ldid dpkg make
           echo "$(brew --prefix make)/libexec/gnubin" >> "$GITHUB_PATH"
       - name: Install Theos
