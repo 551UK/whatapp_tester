@@ -1,0 +1,9 @@
+Package: com.yourname.wae2eesessionfix
+Name: WAE2eeSessionFix (Test)
+Version: 0.1
+Architecture: iphoneos-arm64
+Description: Test tweak — forces WhatsApp's outgoing e2ee session/addressing decision to legacy mode on every send, to test whether this is why regular messages stick at one tick while polls deliver normally.
+Maintainer: you
+Author: you
+Section: Tweaks
+Depends: mobilesubstrate

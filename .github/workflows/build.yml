@@ -1,0 +1,35 @@
+name: Build rootless .deb
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Theos
+        run: |
+          curl -LO https://raw.githubusercontent.com/theos/theos/master/bin/install-theos
+          chmod +x install-theos
+          export THEOS=/opt/theos
+          ./install-theos
+        env:
+          THEOS: /opt/theos
+
+      - name: Build rootless package
+        env:
+          THEOS: /opt/theos
+          THEOS_PACKAGE_SCHEME: rootless
+        run: |
+          export PATH="$THEOS/bin:$PATH"
+          make package FINALPACKAGE=1
+
+      - name: Upload .deb
+        uses: actions/upload-artifact@v4
+        with:
+          name: WAE2eeSessionFix-deb
+          path: packages/*.deb
