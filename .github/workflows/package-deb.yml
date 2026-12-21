@@ -26,9 +26,13 @@ jobs:
           git clone --depth 1 https://github.com/theos/sdks.git "$RUNNER_TEMP/sdks"
           cp -R "$RUNNER_TEMP"/sdks/iPhoneOS*.sdk "$THEOS/sdks/"
       - name: Package
-        run: make package FINALPACKAGE=1 > "$RUNNER_TEMP/build.log" 2>&1
+        run: make package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless > "$RUNNER_TEMP/build.log" 2>&1
+      - name: Verify rootless paths
+        run: |
+          dpkg-deb -c packages/*.deb | grep 'var/jb/Library/MobileSubstrate/DynamicLibraries/'
+          test "$(dpkg-deb -f packages/*.deb Architecture)" = iphoneos-arm64
       - uses: actions/upload-artifact@v4
         with:
-          name: WAE2eeSessionFix-DEB
+          name: WAE2eeSessionFix-rootless
           path: packages/*.deb
           if-no-files-found: error
